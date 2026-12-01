@@ -98,7 +98,7 @@ const RIPPLE_V: f32 = 1.5;
 const RIPPLE_R: f32 = 0.5;
 const RIPPLE_LIFE: f32 = 0.9;
 const RIPPLE_GAP: f32 = 0.4;
-const TAPE: usize = 600;
+const TAPE: usize = if cfg!(target_os = "android") { 180 } else { 600 };
 
 struct Frame {
     caps: Vec<Transform>,
@@ -5483,7 +5483,7 @@ fn load(a: &[String], args: &[String], game_dir: Option<&str>, script: VecDeque<
     let mut sim = Sim { build, frames, world, tp, agent, msgs: msg::State::default(), paused: false, speed: 1.0, acc: 0.0, steps: 0, arrows: false,
                         shot_task: None, rand: Default::default(), sg_seed: 1, sg_aim: None,
                         log: VecDeque::new(), console: String::new(), script, typing: false,
-                        weapons, weapon: 0, weak: false, param_edits: Default::default(), param_search: String::new(), param_changed_only: false, sel: 0, over_ui: false, held: true, cam_step: (0, Vec3::ZERO, Vec3::ZERO), floor_at: Vec2::ZERO,   show_ui: !cfg!(target_os = "android"), sens: 0.5, rec, health: 200.0, god: false, aim_gun: false, gun: Gun::default(), blast_task: None, burning: 0.0, shock: 0.0, charred: vec![], voxels: vec![], on_fire: None, hero_gun: false, hero_ots: true, ots_right: true, ots_dist: 2.0, ots: None, ots_on: false, passive: true, homer: None, homer_weapon: None, homer_wait: None, homer_wild: false, gun_ai: false, homer_combat: None, homer_guard: None, homer_rest: 0.0, ammo: 0, reloading: None, taxis: vec![], driving: false, pedals: (0.0, 0.0, false), car_tune: None, lean_stop: None, hurt: [0.0; 4], near_at: -9.0, near_last: -9.0, dived: false, no_dodge: false, dodge_gap: DODGE_GAP, look_stop: None, dodge_at: 0.0, dodging: false, look_after: None, fall: None, hold: None, airborne: false, wet: false, hero_alpha: 0.6, render_scale: 1.0, msaa: 4, msaa_max: 4, shadow_q: 3, frame_ms: 0.0, gpu: String::new(), gpu_now: String::new(), gpus: None, aa: AA_MSAA, smaa_q: 2, dlss_q: 0, fsr_q: 1, fsr_ok: false, xess_q: 1, xess_ok: false, sharpen: 0.0, sharp_by: [0.0; 9], ssao: 0, ao_strength: 1.0, bloom: 0.0, dof: 0.0, contact: 0.0, contact_k: 1.0, vignette: 0.0, lens: 0.0, chroma: 0.0, rt: 0, rt_ok: false, sky: 2, god_rays: false, restir: false, fire: 2, water_q: 1, real_fire: false, voxel_water: false, real_water: false, real_drain: false, pouring: false, real_surface: false, real_ripples: false, water_clear: true, wet_trail: true, water_impact: true, water_faucet: true, real_level: None, flow: vec![], hero_flow: vec![], water_caustics: false, water_spray: false, water_waves: false, water_pixels: false, water_haze: false, water_mirror: false, water_foam: false, water_mist: false, photons: false, water_fine: false, water_depth: true, water_relax: false, water_ghost: false, water_vort: false, water_spray_phys: false, safe: false, fire_light: true, fire_homer: false, shadow_filter: 0, water_wet: false, wet_film: false, wet_drips: false, sky_shade: false, water_traced: false, glass_tint: true, glass_shade: true, water_ripples: true, water_refract: false, flood: None, smoke: true, view_px: UVec2::ONE, defaults: String::new(), upscaler: UP_FSR1, dlss_ok: false, fps_limit: FPS_VSYNC, fullscreen: false, phys_thread: false, phys_queued: 0, render_thread: true, extra: false, extra_pick: 0x1ff, fire_react: true, dive: false, hang: None, was_fallen: false, curled: false, super_punch: false, partial: None, partial_r: 10.0, part: delirium::partial::Partial::new(delirium::partial::Mode::Legs), partial_mode: PARTIAL_PLANTED,  contact_air: vec![], contact_wait: vec![], contact_feet: vec![],   even: false, crush: None, cab_gas: 0.0, cam: None, look_z: 0.8, film: 0.0, photo: false, soft: true, shadows: true, sun_color: [1.0; 3], fill_k: 1.0, gun_reach: 1.0, gun_up: 0.0, gun_off: Vec3::ZERO, gun_aim_off: Vec3::ZERO, crane: None, crane_to: None, shadow: 0.0, strict: false, stairs_rolled: false, cam_head: false, cam_rig: None, spawn_at: None, #[cfg(target_os = "android")] mobile_tool: 0, tear_k: 1.0, sky_k: 1.0, kept_gun: None, cam_floor: f32::MIN, pov: false, film_vel: Vec3::ZERO, cam_prev: None, cam_vel: Vec3::ZERO, photo_pending: false, on_cue: vec![], photo_follow: false, detached: true, cam_at: None, cam2: None, cam2_queue: vec![], cam2_b: None, meat: None, meat_on: true, meat_wipe: false, skate3_bails: false, step_limit: false, meat_screen: None, shot_scene: String::new(), photo_note: String::new(), script_walk: Vec3::ZERO, throw_speed: None, homer_shot: 0.0, hero_physics: true, hero_doll: None, tackle: None, cuts: vec![], hat: None, dismember: false, jump: None, steam: (0, vec![]), #[cfg(feature = "portal")] portal: portal::Portals::new(), click_at: None,
+                        weapons, weapon: 0, weak: false, param_edits: Default::default(), param_search: String::new(), param_changed_only: false, sel: 0, over_ui: false, held: true, cam_step: (0, Vec3::ZERO, Vec3::ZERO), floor_at: Vec2::ZERO,   show_ui: true, sens: 0.5, rec, health: 200.0, god: false, aim_gun: false, gun: Gun::default(), blast_task: None, burning: 0.0, shock: 0.0, charred: vec![], voxels: vec![], on_fire: None, hero_gun: false, hero_ots: true, ots_right: true, ots_dist: 2.0, ots: None, ots_on: false, passive: true, homer: None, homer_weapon: None, homer_wait: None, homer_wild: false, gun_ai: false, homer_combat: None, homer_guard: None, homer_rest: 0.0, ammo: 0, reloading: None, taxis: vec![], driving: false, pedals: (0.0, 0.0, false), car_tune: None, lean_stop: None, hurt: [0.0; 4], near_at: -9.0, near_last: -9.0, dived: false, no_dodge: false, dodge_gap: DODGE_GAP, look_stop: None, dodge_at: 0.0, dodging: false, look_after: None, fall: None, hold: None, airborne: false, wet: false, hero_alpha: 0.6, render_scale: 1.0, msaa: 4, msaa_max: 4, shadow_q: 3, frame_ms: 0.0, gpu: String::new(), gpu_now: String::new(), gpus: None, aa: AA_MSAA, smaa_q: 2, dlss_q: 0, fsr_q: 1, fsr_ok: false, xess_q: 1, xess_ok: false, sharpen: 0.0, sharp_by: [0.0; 9], ssao: 0, ao_strength: 1.0, bloom: 0.0, dof: 0.0, contact: 0.0, contact_k: 1.0, vignette: 0.0, lens: 0.0, chroma: 0.0, rt: 0, rt_ok: false, sky: 2, god_rays: false, restir: false, fire: 2, water_q: 1, real_fire: false, voxel_water: false, real_water: false, real_drain: false, pouring: false, real_surface: false, real_ripples: false, water_clear: true, wet_trail: true, water_impact: true, water_faucet: true, real_level: None, flow: vec![], hero_flow: vec![], water_caustics: false, water_spray: false, water_waves: false, water_pixels: false, water_haze: false, water_mirror: false, water_foam: false, water_mist: false, photons: false, water_fine: false, water_depth: true, water_relax: false, water_ghost: false, water_vort: false, water_spray_phys: false, safe: false, fire_light: true, fire_homer: false, shadow_filter: 0, water_wet: false, wet_film: false, wet_drips: false, sky_shade: false, water_traced: false, glass_tint: true, glass_shade: true, water_ripples: true, water_refract: false, flood: None, smoke: true, view_px: UVec2::ONE, defaults: String::new(), upscaler: UP_FSR1, dlss_ok: false, fps_limit: FPS_VSYNC, fullscreen: false, phys_thread: false, phys_queued: 0, render_thread: true, extra: false, extra_pick: 0x1ff, fire_react: true, dive: false, hang: None, was_fallen: false, curled: false, super_punch: false, partial: None, partial_r: 10.0, part: delirium::partial::Partial::new(delirium::partial::Mode::Legs), partial_mode: PARTIAL_PLANTED,  contact_air: vec![], contact_wait: vec![], contact_feet: vec![],   even: false, crush: None, cab_gas: 0.0, cam: None, look_z: 0.8, film: 0.0, photo: false, soft: true, shadows: true, sun_color: [1.0; 3], fill_k: 1.0, gun_reach: 1.0, gun_up: 0.0, gun_off: Vec3::ZERO, gun_aim_off: Vec3::ZERO, crane: None, crane_to: None, shadow: 0.0, strict: false, stairs_rolled: false, cam_head: false, cam_rig: None, spawn_at: None, #[cfg(target_os = "android")] mobile_tool: 0, tear_k: 1.0, sky_k: 1.0, kept_gun: None, cam_floor: f32::MIN, pov: false, film_vel: Vec3::ZERO, cam_prev: None, cam_vel: Vec3::ZERO, photo_pending: false, on_cue: vec![], photo_follow: false, detached: true, cam_at: None, cam2: None, cam2_queue: vec![], cam2_b: None, meat: None, meat_on: true, meat_wipe: false, skate3_bails: false, step_limit: false, meat_screen: None, shot_scene: String::new(), photo_note: String::new(), script_walk: Vec3::ZERO, throw_speed: None, homer_shot: 0.0, hero_physics: true, hero_doll: None, tackle: None, cuts: vec![], hat: None, dismember: false, jump: None, steam: (0, vec![]), #[cfg(feature = "portal")] portal: portal::Portals::new(), click_at: None,
                         getup, rises: [None, None], still: [0.0; 2], tasks: false, exit: (*SHOT_EXIT()), nm_t: [None, None], failed: [false; 2], last: [Vec3::ZERO; 2], room, look: true, avoid: false, eye: Vec3::new(0.0, -4.0, 1.5), hover: None, map, crowd: vec![], stress: false, group: Default::default(), cars: vec![], lanes: None, pusher: None, pile_fuse: None, ice: None,   click_shoots: false,
                         grab: None, ties: vec![], line_k: 1.0, line_leash: false, line_wrap: true, drag_hold: None, drag_len: 0.0, tie_hover: None, glow: vec![], rings: vec![], ripples: vec![], ripple_wait: vec![], tape: Default::default(), replay: None, throw_at: None, pops: vec![], pop_screen: vec![], show_pops: true, tab: 1, sounds: vec![], sound: true, volume: [1.0, 1.0, 0.35, 0.015, 1.0], amb_theme: 0, blood: vec![], pixel_blood: true, gore: false, layers: true, wounds: vec![], show_ripples: false, infinite: false, fx_seed: 1, pointer: None, crowd_hp: vec![], car_hit: vec![], car_reacts: vec![], help: !help_seen(), auto_balance: true, dead: false, hero: None, skate: None, skate_link: skate_files::Link::new(), agility,
                         scene: None, switch_to: None, poke: POKE, game_dir: game_dir.map(str::to_string), walk: false, relock: false, cam_locked: false, walk_dir: Vec3::ZERO, wander: Default::default(), getup_mode: 0, musc: None, learned: None, walk_learned: None, preview_on: false, preview: None, preview_wait: false, preview_keys: (false, false), script_jog: false, watch: None, bench: vec![], homer_id: 0, spawn_body: body, base, crowd_build, body, skin: saved_look(), ped_color: 0, body_alpha: BODY_ALPHA, eyes: true, bone_skin: false, brows: true, skel: true, skel_style: 0, clean: false, sun_dir: saved_sun() };
@@ -5663,6 +5663,15 @@ pub fn main() {
     sim.safe = safe;
     if safe {
         apply_settings(&mut sim, SAFE);
+        #[cfg(target_os = "android")]
+        {
+            // Keep the known working renderer and FSR path from the original APK.
+            sim.fps_limit = 30.0;
+            sim.phys_thread = false;
+            sim.skel = false;
+            sim.show_ui = true;
+            sim.mobile_tool = 1;
+        }
         sim.say(format!("room  Safe Mode: lowest settings, settings.txt left alone ({})", settings(&sim).replace("\n", ", ")));
     } else if sim.script.is_empty() {
         load_settings(&mut sim);
@@ -5673,7 +5682,7 @@ pub fn main() {
     let mut app = App::new();
     let file = std::fs::read_to_string(getup::config_dir().join(SETTINGS)).unwrap_or_default();
     let gpu = file.lines().find_map(|l| l.strip_prefix("gpu ").map(|g| g.trim().to_lowercase())).filter(|g| !g.is_empty());
-    let piped = safe || file.lines().all(|l| l.trim() != "render_thread 0");
+    let piped = !cfg!(target_os = "android") && (safe || file.lines().all(|l| l.trim() != "render_thread 0"));
     #[cfg(feature = "dlss")]
     app.insert_resource(bevy::anti_alias::dlss::DlssProjectId(bevy::asset::uuid::uuid!("5d3f1e0a-7c2b-4e8f-9a61-d311e7a0b4c2")));
     #[cfg(not(target_os = "android"))]
@@ -5689,10 +5698,11 @@ pub fn main() {
     if let Some(why) = why {
         sim.say(why);
     }
-    let off = delirium::ragdoll::other_cores();
-    delirium::ragdoll::pin(off);
+    let off = if cfg!(target_os = "android") { 0 } else { delirium::ragdoll::other_cores() };
+    if off != 0 { delirium::ragdoll::pin(off); }
     let pools = {
         let mut o = bevy::app::TaskPoolOptions::default();
+        if cfg!(target_os = "android") { o.max_total_threads = 4; }
         if off != 0 {
             o.max_total_threads = off.count_ones() as usize;
             let spawn: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(move || { delirium::ragdoll::pin(off); });
@@ -5733,11 +5743,13 @@ pub fn main() {
             .before(bevy::transform::TransformSystems::Propagate));
     #[cfg(target_os = "android")]
     app.add_systems(Update, mobile_touch.after(mouse).before(scripted));
+    #[cfg(not(target_os = "android"))]
     app.sub_app_mut(bevy::render::RenderApp).add_systems(bevy::render::Render, pin_render);
     sfx::plugin(&mut app);
+    #[cfg(not(target_os = "android"))]
     app.add_plugins((bevy::solari::SolariPlugins, bevy::solari::pathtracer::PathtracingPlugin))
-        .insert_resource(bevy::pbr::DefaultOpaqueRendererMethod::forward())
-        .add_systems(Update, (ray_tracing.after(scripted).before(video), sky));
+        .add_systems(Update, ray_tracing.after(scripted).before(video));
+    app.insert_resource(bevy::pbr::DefaultOpaqueRendererMethod::forward()).add_systems(Update, sky);
     #[cfg(feature = "portal")]
     portal::plugin(&mut app);
     fire::plugin(&mut app);
@@ -6250,11 +6262,11 @@ const SKEL_LAYER: usize = 29;
 #[derive(Component)]
 struct SkelCam(Entity);
 
-fn skel_cams(mut skel: Query<(&SkelCam, &mut Camera, &mut Transform, &mut Projection, &mut bevy::camera::RenderTarget)>,
+fn skel_cams(sim: NonSend<Sim>, mut skel: Query<(&SkelCam, &mut Camera, &mut Transform, &mut Projection, &mut bevy::camera::RenderTarget)>,
              room: Query<(&Camera, &Transform, &Projection, Ref<bevy::camera::RenderTarget>), Without<SkelCam>>) {
     for (of, mut cam, mut at, mut proj, mut target) in &mut skel {
         let Ok((c, t, p, to)) = room.get(of.0) else { continue };
-        (cam.is_active, cam.viewport) = (c.is_active, c.viewport.clone());
+        (cam.is_active, cam.viewport) = (c.is_active && (!cfg!(target_os = "android") || sim.skel), c.viewport.clone());
         at.set_if_neq(*t);
         *proj = p.clone();
         if to.is_changed() {
@@ -6268,7 +6280,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: Res
          mut gizmos: ResMut<GizmoConfigStore>, mut egui_settings: ResMut<bevy_egui::EguiGlobalSettings>, assets: Res<AssetServer>) {
     egui_settings.auto_create_primary_context = false;
     use bevy::render::render_resource::{BlendState, TextureUsages};
-    let ours = commands.spawn((Camera3d::default(), bevy::pbr::ScreenSpaceTransmission::default(), Camera { order: 0, ..default() }, RenderLayers::from_layers(&[0, 1]), Transform::default(),
+    let ours = commands.spawn((Camera3d::default(), Msaa::Off, bevy::pbr::ScreenSpaceTransmission::default(), Camera { order: 0, ..default() }, RenderLayers::from_layers(&[0, 1]), Transform::default(),
                     Orbit { yaw: -1.3, pitch: 0.3, dist: 3.5, target: Vec3::new(0.0, 0.0, 0.8), follow: 3 }, OursCam)).id();
     for (order, layer, of) in [(2, SKEL_LAYER, ours), ] {
         commands.spawn((Camera3d::default(), bevy::pbr::ScreenSpaceTransmission::default(), Camera { order, clear_color: ClearColorConfig::Custom(Color::NONE),
@@ -7893,13 +7905,13 @@ struct FpsWant {
 fn fps_limit(sim: Res<FpsWant>, mut win: Query<&mut Window, With<bevy::window::PrimaryWindow>>, mut next: Local<Option<std::time::Instant>>) {
     use bevy::window::PresentMode;
     let limit = if in_front(&win) || std::env::var_os("FRAME_LOG").is_some() { sim.fps_limit } else { sim.fps_limit.min(FPS_BACKGROUND) };
-    let mode = if limit <= FPS_VSYNC { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
+    let mode = if cfg!(target_os = "android") || limit <= FPS_VSYNC { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
     let shown = if sim.fullscreen { bevy::window::WindowMode::BorderlessFullscreen(bevy::window::MonitorSelection::Current) } else { bevy::window::WindowMode::Windowed };
     for mut w in &mut win {
         if w.present_mode != mode {
             w.present_mode = mode;
         }
-        if w.mode != shown {
+        if !cfg!(target_os = "android") && w.mode != shown {
             w.mode = shown;
         }
     }
@@ -7913,8 +7925,10 @@ fn fps_limit(sim: Res<FpsWant>, mut win: Query<&mut Window, With<bevy::window::P
     if let Some(d) = due.checked_duration_since(now).and_then(|d| d.checked_sub(std::time::Duration::from_millis(2))) {
         std::thread::sleep(d);
     }
-    while std::time::Instant::now() < due {
-        std::hint::spin_loop();
+    if cfg!(target_os = "android") {
+        if let Some(d) = due.checked_duration_since(std::time::Instant::now()) { std::thread::sleep(d); }
+    } else {
+        while std::time::Instant::now() < due { std::hint::spin_loop(); }
     }
     *next = Some(due + step);
 }
@@ -11096,7 +11110,13 @@ WASD/QE move (Shift fast)  right-drag turn  wheel zoom  Space play/freeze  K kee
         ui.horizontal_centered(|ui| {
             ui.label(egui::RichText::new("DELIRIUM").family(egui::FontFamily::Name("big".into())).size(20.0).color(HI));
             ui.label(egui::RichText::new("/ Sandbox").color(DIM));
-            #[cfg(target_os = "android")] if ui.button("Compact").clicked() { sim.show_ui = false; }
+            #[cfg(target_os = "android")]
+            {
+                if ui.button("Compact").clicked() { sim.show_ui = false; }
+                ui.menu_button("Touch tool", |ui| {
+                    for (i,n) in [(0,"Camera"),(1,"Grab"),(2,"Shoot")] { ui.selectable_value(&mut sim.mobile_tool,i,n); }
+                });
+            }
             ui.menu_button("Spawn", |ui| {
                 ui.label(format!("{} / {HOMERS} Homers", sim.bench.len() + 1));
                 egui::ComboBox::from_id_salt("sandbox_body").selected_text((*BODIES())[sim.spawn_body].1).show_ui(ui, |ui| {
