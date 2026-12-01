@@ -3929,7 +3929,7 @@ impl Sim {
                 (self.fall, self.look_after) = (None, Some(now + 0.4));
                 return;
             }
-            let Some((at, v, t)) = seen else { return };
+            let Some((at, _v, t)) = seen else { return };
             self.fall = Some((now + t, braced || t < BRACE));
             if !braced && t < BRACE {
                 let away = (me - at).with_z(0.0).normalize_or(-self.ours().fwd.with_z(0.0));
@@ -11000,7 +11000,7 @@ fn ui(mut contexts: EguiContexts, mut sim: NonSendMut<Sim>, mut log_open: Local<
                 });
             });
         });
-        sim.over_ui=ctx.is_pointer_over_area();
+        sim.over_ui=ctx.is_pointer_over_egui();
         return Ok(());
     }
     if !sim.show_ui {
