@@ -61,10 +61,23 @@ const KEEP: [&str; 5] = ["data/anim/", "data/state/", "data/script/", "data/joys
 
 pub fn open(path: &Path) -> Result<Disc, String> {
     let is_xex = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xex"));
-    let disc = Disc::open(if is_xex { path.parent().unwrap_or(path) } else { path })?;
-    for f in ["data/big/miscload.big", "data/big/miscboot.big", "data/big/db.big"] {
+    let mut disc = Disc::open(if is_xex { path.parent().unwrap_or(path) } else { path })?;
+    const REQUIRED: [&str; 3] = ["data/big/miscload.big", "data/big/miscboot.big", "data/big/db.big"];
+    // Locate the actual content root, independent of region, image name or parent folder.
+    if !REQUIRED.iter().all(|f| disc.len(f).is_some()) {
+        let mut roots: Vec<String> = disc.paths().into_iter()
+            .filter_map(|p| p.strip_suffix(REQUIRED[0]))
+            .filter(|p| p.is_empty() || p.ends_with('/'))
+            .filter(|p| REQUIRED.iter().all(|f| disc.len(&format!("{p}{f}")).is_some()))
+            .map(str::to_string).collect();
+        roots.sort_by_key(|p| (p.len(), p.clone()));
+        if let Some(root) = roots.first() {
+            disc.use_subdir(root);
+        }
+    }
+    for f in REQUIRED {
         if disc.len(f).is_none() {
-            return Err(format!("not Skate 3 for Xbox 360: no {f} there (pick the .iso, or default.xex with its data folder)"));
+            return Err(format!("Skate 3 Xbox 360 content not found: missing {f}. Select a readable Xbox 360 ISO or the extracted game's default.xex. Other console editions require a compatible converter."));
         }
     }
     Ok(disc)
