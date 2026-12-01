@@ -87,7 +87,34 @@ impl Disc {
         }
         let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let len = file.metadata().map_err(|e| e.to_string())?.len();
-        for base in BASES {
+        // Standard XGD images are fast-pathed. For other sector-aligned layouts,
+        // find the actual XDVDFS volume descriptor rather than relying on the dump name.
+        let mut bases = BASES.to_vec();
+        let has_descriptor = |base: u64| {
+            let mut vd = [0u8; SECTOR as usize];
+            base + 0x10000 + SECTOR <= len
+                && read_exact_at(&file, &mut vd, base + 0x10000).is_ok()
+                && &vd[..20] == MAGIC && &vd[0x7EC..] == MAGIC
+        };
+        if !bases.iter().copied().any(has_descriptor) {
+            const CHUNK: usize = 1024 * 1024;
+            let stop = len.min(512 * 1024 * 1024);
+            let mut buf = vec![0u8; CHUNK];
+            let mut offset = 0u64;
+            while offset + SECTOR <= stop {
+                let n = ((stop - offset).min(CHUNK as u64) / SECTOR * SECTOR) as usize;
+                if read_exact_at(&file, &mut buf[..n], offset).is_err() { break; }
+                for (i, vd) in buf[..n].chunks_exact(SECTOR as usize).enumerate() {
+                    let at = offset + i as u64 * SECTOR;
+                    if at >= 0x10000 && &vd[..20] == MAGIC && &vd[0x7EC..] == MAGIC {
+                        let base = at - 0x10000;
+                        if !bases.contains(&base) { bases.push(base); }
+                    }
+                }
+                offset += n as u64;
+            }
+        }
+        for base in bases {
             let mut vd = vec![0u8; SECTOR as usize];
             if base + 0x10000 + SECTOR > len || read_exact_at(&file, &mut vd, base + 0x10000).is_err() {
                 continue;
@@ -204,6 +231,23 @@ impl Disc {
 
     pub fn update(&self) -> Option<&Update> {
         self.update.as_ref()
+    }
+
+    /// Expose an extracted game subdirectory as the logical root.
+    pub fn use_subdir(&mut self, prefix: &str) {
+        if prefix.is_empty() { return; }
+        match &mut self.source {
+            Source::Folder { files } => {
+                *files = std::mem::take(files).into_iter().filter_map(|(k, v)| {
+                    k.strip_prefix(prefix).map(|s| (s.to_string(), v))
+                }).collect();
+            }
+            Source::Image { files, .. } => {
+                *files = std::mem::take(files).into_iter().filter_map(|(k, v)| {
+                    k.strip_prefix(prefix).map(|s| (s.to_string(), v))
+                }).collect();
+            }
+        }
     }
 
     pub fn paths(&self) -> Vec<&str> {
