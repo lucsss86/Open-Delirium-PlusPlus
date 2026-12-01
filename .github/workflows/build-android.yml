@@ -1,6 +1,9 @@
 name: Build Delirium Android Only
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-android.yml']
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -26,5 +29,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Delirium-Android
-          path: target/debug/apk/*.apk
+          path: target/debug/apk/Delirium.apk
           if-no-files-found: error
