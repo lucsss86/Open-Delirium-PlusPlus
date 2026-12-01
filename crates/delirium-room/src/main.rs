@@ -2201,7 +2201,7 @@ impl Sim {
             }
             None => {
                 let left = s.left().with_z(0.0).normalize_or(Vec3::X);
-                (s.p(0) + left * (12.0 + 6.0 * k), -left)
+                (s.p(0) + left * (4.0 + 3.0 * (k % 2.0)) + Vec3::Z.cross(left) * (5.5 * (k / 2.0).floor()), -left)
             }
         };
         self.spawn_taxi_at(at, f);
@@ -2216,7 +2216,7 @@ impl Sim {
             let frag = game.as_deref().and_then(|g| getup::vehicle_xft(g, "taxi").map_err(|e| eprintln!("taxi.xft: {e}")).ok());
             car::Tune::new("taxi", h.as_deref(), ide.as_deref(), mats.as_deref(), frag.as_ref(), TAXI_HULL[1] - TAXI_HULL[0])
         }).clone();
-        let ground = at.with_z(self.world.ground(at + Vec3::Z * 1.5, 4.0).unwrap_or(at.z));
+        let ground = at.with_z(self.world.ground(at.with_z(at.z.max(0.0) + 8.0), 30.0).unwrap_or(0.0));
         self.taxis.push(car::Car::new(tune, ground, f32::atan2(-f.x, f.y), TAXI_RADIUS, TAXI_AXLE, TAXI_HULL, &self.world));
     }
 
@@ -8806,7 +8806,7 @@ fn taxi_mesh(sim: NonSend<Sim>, mut commands: Commands, assets: Res<AssetServer>
         }
     }
     for k in (0..have.len()).filter(|&k| !have[k]) {
-        commands.spawn((Transform::default(), Visibility::Visible, TaxiMesh(k)))
+        commands.spawn((Transform::from_translation(sim.taxis[k].pos).with_rotation(sim.taxis[k].rot), Visibility::Visible, TaxiMesh(k)))
             .with_child((WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("embedded://taxi.glb"))), Transform::from_xyz(0.0, -0.071, -TAXI_RADIUS)));
     }
     let car_of = |e: Entity| up.iter_ancestors(e).find_map(|a| q.get(a).ok().map(|m| m.1.0));
@@ -9050,11 +9050,33 @@ fn skate_cam(mut sim: NonSendMut<Sim>, mut commands: Commands, mut cam: Query<(&
     }
 }
 
+// Prop drag state: index, original hit plane, plane normal and centre offset.
+type PropDrag = (usize, Vec3, Vec3, Vec3);
+
+fn begin_prop_drag(sim: &Sim, from: Vec3, dir: Vec3, limit: f32) -> Option<PropDrag> {
+    let (j, d) = sim.room.pick_prop(from, dir, limit)?;
+    let body = std::iter::once(&sim.agent).chain(sim.crowd.iter().take(sim.bench.len()).map(|c| &c.0)).enumerate()
+        .filter_map(|(i, a)| a.doll.probe(sim.build_of(i), from, from + dir * limit))
+        .map(|h| h.1.distance(from)).reduce(f32::min);
+    if body.is_some_and(|v| v < d) { return None; }
+    let at = from + dir * d;
+    Some((j, at, -dir, sim.room.obj(0, j).0.translation - at))
+}
+
+fn move_prop_drag(sim: &mut Sim, drag: PropDrag, from: Vec3, dir: Vec3) -> bool {
+    let (j, at, n, offset) = drag;
+    let along = dir.dot(n);
+    if along.abs() < 1e-4 { return true; }
+    let d = (at - from).dot(n) / along;
+    if d <= 0.0 || d > 150.0 { return true; }
+    sim.room.drag_prop(j, from + dir * d + offset)
+}
+
 fn mouse(mut sim: NonSendMut<Sim>, mut contexts: EguiContexts, buttons: Res<ButtonInput<MouseButton>>, mut last: Local<Option<Vec2>>, scroll: Res<AccumulatedMouseScroll>,
          keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, windows: Query<&Window>,
          motion: Res<bevy::input::mouse::AccumulatedMouseMotion>, mut grab: Query<&mut bevy::window::CursorOptions, With<bevy::window::PrimaryWindow>>,
          mut cam: Query<(&mut Transform, &mut Orbit, &Camera, &GlobalTransform), With<OursCam>>,
-          mut rig: Local<Option<(Vec3, Vec3)>>, mut rig_steps: Local<(u64, [Vec3; 5], [Vec3; 5])>) {
+          mut rig: Local<Option<(Vec3, Vec3)>>, mut rig_steps: Local<(u64, [Vec3; 5], [Vec3; 5])>, mut prop_drag: Local<Option<PropDrag>>) {
     let editing = sim.typing || contexts.ctx_mut().is_ok_and(|ctx| ctx.egui_wants_keyboard_input());
     let Ok((mut t, mut o, camera, gt)) = cam.single_mut() else { return };
     let filming = sim.film > 0.0 && !sim.photo;
@@ -9408,6 +9430,25 @@ fn mouse(mut sim: NonSendMut<Sim>, mut contexts: EguiContexts, buttons: Res<Butt
         }
         return;
     }
+    // Use the same pointer tool for props and ragdolls; the nearest hit wins.
+    if !buttons.pressed(MouseButton::Left) { *prop_drag = None; }
+    if let Some(drag) = *prop_drag {
+        if let Some(ray) = cur.and_then(|c| camera.viewport_to_world(gt, c).ok()) {
+            if !move_prop_drag(&mut sim, drag, ray.origin, *ray.direction) { *prop_drag = None; }
+        }
+        return;
+    }
+    if buttons.just_pressed(MouseButton::Left) && !sim.over_ui && sim.hero.is_none()
+        && !sim.click_shoots && !shift_held(&keys) && !ctrl {
+        if let Some(ray) = cur.and_then(|c| camera.viewport_to_world(gt, c).ok()) {
+            let (from, dir) = (ray.origin, *ray.direction);
+            let limit = sim.world.contact(from, dir, 60.0).map_or(60.0, |c| c.0);
+            if let Some(drag) = begin_prop_drag(&sim, from, dir, limit) {
+                *prop_drag = Some(drag);
+                return;
+            }
+        }
+    }
     let shift = shift_held(&keys) || ctrl && portal_gun(&sim);
     let fatal = !sim.detached && shift && buttons.just_pressed(MouseButton::Right);
     if let Some(c) = cur {
@@ -9526,17 +9567,18 @@ fn mouse(mut sim: NonSendMut<Sim>, mut contexts: EguiContexts, buttons: Res<Butt
 #[cfg(target_os = "android")]
 fn mobile_touch(mut sim: NonSendMut<Sim>, touches: Res<bevy::input::touch::Touches>, mut contexts: EguiContexts,
     mut cam: Query<(&mut Transform, &mut Orbit, &Camera, &GlobalTransform), With<OursCam>>,
-    mut active: Local<Option<(u64, Vec2)>>, mut pinch: Local<Option<(Vec2,f32)>>) {
+    mut active: Local<Option<(u64, Vec2)>>, mut pinch: Local<Option<(Vec2,f32)>>, mut prop_drag: Local<Option<PropDrag>>) {
     let Ok((mut tr, mut o, camera, gt)) = cam.single_mut() else { return };
     let points: Vec<_> = touches.iter().map(|t| (t.id(), t.position())).collect();
     if points.is_empty() {
+        *prop_drag = None;
         if active.take().is_some() { if let Some(g) = sim.grab.take().filter(|g| !g.pulling) { sim.poke(g.part, g.press.2, g.press.1); } }
         *pinch = None;
         return;
     }
     if points.len() >= 2 {
         if pinch.is_none() && points.iter().any(|(_,p)| contexts.ctx_mut().is_ok_and(|c| c.layer_id_at(egui::pos2(p.x,p.y)).is_some_and(|l| l.order != egui::Order::Background))) { return; }
-        sim.grab = None; *active = None;
+        sim.grab = None; *active = None; *prop_drag = None;
         let (mid, d) = ((points[0].1 + points[1].1) * 0.5, points[0].1.distance(points[1].1).max(1.0));
         if let Some((old, span)) = *pinch {
             let delta = mid-old;
@@ -9560,12 +9602,15 @@ fn mobile_touch(mut sim: NonSendMut<Sim>, touches: Res<bevy::input::touch::Touch
         let (from,dir) = (ray.origin,*ray.direction);
         let reach = sim.world.contact(from, dir, 60.0).map_or(60.0,|c| c.0);
         sim.pointer = Some(from + dir * reach);
+        if sim.mobile_tool != 1 { *prop_drag = None; sim.grab = None; }
         if sim.mobile_tool == 2 {
             if new { sim.fire_from(from,dir,false); }
             return;
         }
         if sim.mobile_tool == 1 {
             if new {
+                *prop_drag = begin_prop_drag(&sim, from, dir, reach);
+                if prop_drag.is_some() { sim.grab = None; return; }
                 let hit = std::iter::once(&sim.agent).chain(sim.crowd.iter().take(sim.bench.len()).map(|c| &c.0)).enumerate()
                     .filter_map(|(i,a)| a.doll.probe(sim.build_of(i),from,from+dir*reach).map(|h|(i,h)))
                     .min_by(|a,b| a.1.1.distance(from).total_cmp(&b.1.1.distance(from)));
@@ -9574,6 +9619,8 @@ fn mobile_touch(mut sim: NonSendMut<Sim>, touches: Res<bevy::input::touch::Touch
                     let local = sim.agent.doll.frames().nth(part).map(|f| f.rotation.inverse()*(at-f.translation));
                     if let Some(local) = local { sim.grab = Some(Grab {part,local,plane:(at,-dir),target:at,press:(pos,dir,at),pulling:false}); }
                 }
+            } else if let Some(drag) = *prop_drag {
+                if !move_prop_drag(&mut sim, drag, from, dir) { *prop_drag = None; }
             } else if let Some(g) = sim.grab.as_mut() {
                 let (p,n)=g.plane; let along=dir.dot(n);
                 if along.abs()>1e-4 { g.target=from+dir*((p-from).dot(n)/along); }
@@ -10994,6 +11041,8 @@ fn ui(mut contexts: EguiContexts, mut sim: NonSendMut<Sim>, mut log_open: Local<
                 ui.horizontal_wrapped(|ui| {
                     for (i,n) in [(0,"Camera"),(1,"Grab"),(2,"Shoot")] { ui.selectable_value(&mut sim.mobile_tool,i,n); }
                     if ui.button("Spawn Homer").clicked() { sim.button("spawn here"); }
+                    if ui.button("Taxi").clicked() { sim.button("add taxi"); }
+                    if ui.button("Clear taxis").clicked() { sim.button("clear taxis"); }
                     ui.menu_button("Objects",|ui| { for (i,(n,_,_,_)) in (*world::KINDS()).iter().enumerate() { if ui.button(*n).clicked() { sim.button(&format!("place prop {i}")); } } if ui.button("Clear").clicked(){sim.button("clear");} });
                     if ui.button(if sim.paused {"Play"} else {"Pause"}).clicked(){sim.paused=!sim.paused;}
                     if ui.button("Full panels").clicked(){sim.show_ui=true;}
