@@ -847,6 +847,51 @@ impl Room {
         (Transform::from_translation(bv(b.translation())).with_rotation(Quat::from_xyzw(q.x, q.y, q.z, q.w)), bv(b.linvel()))
     }
 
+    // Pick the nearest movable prop in its local bounding box (spheres use exact ray hits).
+    pub fn pick_prop(&self, from: Vec3, dir: Vec3, limit: f32) -> Option<(usize, f32)> {
+        self.objs.iter().enumerate().filter_map(|(j, o)| {
+            let (t, _) = self.obj(0, j);
+            let s = (*KINDS())[o.kind].1;
+            let a = t.rotation.inverse() * (from - t.translation);
+            let d = t.rotation.inverse() * dir;
+            let hit = if matches!(o.kind, 0 | 4) {
+                let b = a.dot(d);
+                let disc = b * b - (a.length_squared() - s * s);
+                if disc < 0.0 { return None; }
+                let far = -b + disc.sqrt();
+                if far < 0.0 { return None; }
+                (-b - disc.sqrt()).max(0.0)
+            } else {
+                let half = if o.kind == 3 { Vec3::new(s, BARREL_HALF(), s) } else { Vec3::splat(s) };
+                let (mut lo, mut hi) = (0.0_f32, limit);
+                for axis in 0..3 {
+                    if d[axis].abs() < 1e-6 {
+                        if a[axis].abs() > half[axis] { return None; }
+                    } else {
+                        let x = (-half[axis] - a[axis]) / d[axis];
+                        let y = (half[axis] - a[axis]) / d[axis];
+                        lo = lo.max(x.min(y)); hi = hi.min(x.max(y));
+                        if lo > hi { return None; }
+                    }
+                }
+                lo
+            };
+            (hit <= limit).then_some((j, hit))
+        }).min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    // Drive the existing rigid bodies rather than teleporting them through collision geometry.
+    pub fn drag_prop(&mut self, j: usize, target: Vec3) -> bool {
+        let Some(o) = self.objs.get(j) else { return false };
+        if !target.is_finite() { return false; }
+        for i in 0..2 {
+            let b = &mut self.w[i].bodies[o.h[i]];
+            let v = ((target - bv(b.translation())) * 12.0).clamp_length_max(18.0);
+            b.set_linvel(rv(v), true);
+        }
+        true
+    }
+
     pub fn obj_body(&self, j: usize) -> ((Vec3, Vec3, f32), f32, Vec3) {
         let (t, v) = self.obj(0, j);
         let (kind, s) = (self.objs[j].kind, (*KINDS())[self.objs[j].kind].1);
