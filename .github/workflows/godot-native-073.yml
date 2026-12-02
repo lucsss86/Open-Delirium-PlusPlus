@@ -1,0 +1,46 @@
+name: Godot native SDK (ARM64)
+on:
+  push:
+    branches: [godot-native-073]
+    paths:
+      - 'crates/**'
+      - '.github/workflows/godot-native-073.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Build native SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            NDK="$(find "${ANDROID_HOME}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          fi
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+          export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          cargo build --release -p delirium-sdk --target aarch64-linux-android
+          mkdir -p godot-sdk
+          cp target/aarch64-linux-android/release/libdelirium_physics.so godot-sdk/libdelirium_room.so
+          "$TOOLCHAIN/llvm-strip" --strip-debug godot-sdk/libdelirium_room.so
+          readelf -h godot-sdk/libdelirium_room.so
+          readelf -Ws godot-sdk/libdelirium_room.so > godot-sdk/exports.txt
+          for symbol in nm_unlock_own nm_init_character nm_agent_task_balance nm_agent_task_car_door nm_agent_task_flinch nm_agent_near_miss nm_agent_tase nm_world_step_agents nm_agent_task_grab; do
+            grep -q " $symbol$" godot-sdk/exports.txt
+          done
+          sha256sum godot-sdk/libdelirium_room.so > godot-sdk/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-native-arm64-073
+          path: godot-sdk/
+          if-no-files-found: error
