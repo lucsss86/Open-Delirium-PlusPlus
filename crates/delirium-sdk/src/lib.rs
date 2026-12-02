@@ -863,6 +863,7 @@ pub struct NmAgent {
 struct More {
     partial: Option<delirium::partial::Partial>,
     partial_event: i32,
+    grab_pedalling: bool,
     sit: Option<delirium::nmsit::Sit>,
     pose: Option<delirium::nmpose::Pose>,
     roll: Option<nm::RollUpAndRelax>,
@@ -1374,9 +1375,22 @@ fn step_in(a: &mut NmAgent, w: &NmWorld, dt: f32, others: &[delirium::ragdoll::C
                 g.feedback(f.slot == 12, &f.name);
             }
         }
-        match g.update(dt, false) {
+        let stop = g.update(dt, false);
+        // GTA IV NMBalance's original velocity-scaled grab pedaling helper.
+        // Only run after a grip is confirmed by the native feedback stream.
+        let holding = stop.is_none() && g.grabbing() && a.shot.is_none() && !a.dead;
+        let v = a.agent.doll.com().1;
+        if let Some(m) = with_tp(|tp| delirium::meleetask::grab_pedal(tp, "*", &mut a.more.grab_pedalling, holding, v)) {
+            nm::send_task_msgs(&mut a.agent, &a.build, &w.0, &[m]);
+        }
+        match stop {
             Some(m) => nm::send_task_msgs(&mut a.agent, &a.build, &w.0, &[m]),
             None => a.grab = Some(g),
+        }
+    } else if a.more.grab_pedalling {
+        a.more.grab_pedalling = false;
+        if a.shot.is_none() && !a.dead {
+            send(a, w, "pedalLegs", &[("start", Value::Bool(false))]);
         }
     }
     if let Some(mut f) = a.fall.take() {
