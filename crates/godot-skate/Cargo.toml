@@ -9,3 +9,6 @@ crate-type = ["cdylib"]
 [dependencies]
 skate-host = { path = "../skate-host" }
 bevy = { version = "=0.20.0", default-features = false, features = ["std", "multi_threaded", "bevy_log"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+bevy = { version = "=0.20.0", default-features = false, features = ["android-native-activity"] }
