@@ -1,0 +1,61 @@
+name: Godot Skate native ARM64
+on:
+  push:
+    branches: [godot-skate-092]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust target
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-linux-android
+          rustc -V
+      - name: Configure NDK
+        run: |
+          NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}"
+          if [ ! -d "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin" ]; then
+            sdkmanager "ndk;27.3.13750724"
+            NDK="$ANDROID_HOME/ndk/27.3.13750724"
+          fi
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$BIN/aarch64-linux-android26-clang"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$BIN/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$BIN/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$BIN/aarch64-linux-android26-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$BIN/llvm-ar" >> "$GITHUB_ENV"
+          echo "NDK_BIN=$BIN" >> "$GITHUB_ENV"
+      - name: Add bridge to workspace
+        run: |
+          cp crates/delirium-room/src/skate_rails.rs crates/godot-skate/src/
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("Cargo.toml")
+          s=p.read_text()
+          if '"crates/godot-skate"' not in s:
+              i=s.index('[',s.index('members ='))
+              s=s[:i+1]+'"crates/godot-skate", '+s[i+1:]
+              p.write_text(s)
+          PY
+      - name: Compile native Session
+        run: cargo build --release --target aarch64-linux-android -p godot-skate
+      - name: Verify exported ABI
+        run: |
+          SO=target/aarch64-linux-android/release/libdelirium_skate.so
+          "$NDK_BIN/llvm-readelf" -h "$SO"
+          "$NDK_BIN/llvm-nm" -D --defined-only "$SO" > symbols.txt
+          for symbol in skate_open skate_poll skate_step skate_mount skate_info skate_close skate_abi; do
+            grep -E " [Tt] ${symbol}$" symbols.txt
+          done
+          "$NDK_BIN/llvm-strip" --strip-debug "$SO"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Delirium-Skate-ARM64
+          path: target/aarch64-linux-android/release/libdelirium_skate.so
+          if-no-files-found: error
