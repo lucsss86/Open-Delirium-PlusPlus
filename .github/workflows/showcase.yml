@@ -1,0 +1,41 @@
+name: Native solver showcases
+on:
+  workflow_dispatch:
+  push:
+    branches: [native-093-network]
+    paths: ['tools/showcase/**', 'ports/native093/overlay/**', '.github/workflows/showcase.yml']
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_DEV_OPT_LEVEL: 1
+  CARGO_INCREMENTAL: 0
+jobs:
+  record-and-render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: native-093-network
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare and compile the actual SDK
+        run: |
+          python ports/native093/prepare.py --output /tmp/open-delirium-native
+          cargo build --locked --manifest-path /tmp/open-delirium-native/Cargo.toml -p delirium-sdk --features hybrid
+      - name: Record actual solver output and assert outcomes
+        run: python tools/showcase/collect.py /tmp/open-delirium-native/target/debug/libdelirium_physics.so --output /tmp/showcase
+      - name: Render recorded output
+        run: |
+          python -m pip install pillow numpy matplotlib
+          python tools/showcase/render.py /tmp/showcase
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-delirium-native-showcases
+          path: /tmp/showcase/
+          if-no-files-found: error

@@ -1,0 +1,28 @@
+{
+  "core": 903,
+  "provisional": true,
+  "unresolved_nonphysics_slots": 157,
+  "tests": {
+    "recovery": {
+      "physical_knockdown": true,
+      "external_pose_placement_at_s": 3.25,
+      "same_actor_balance_restored": true,
+      "final_pelvis_z_m": 0.9236087799072266,
+      "physics_frames": 480,
+      "not_an_autonomous_getup": true
+    },
+    "placement": {
+      "peak_arm_importance": 0.2734076976776123,
+      "hand_motion_m": 0.06046848395396045,
+      "final_pelvis_z_m": 0.9237278699874878,
+      "physics_frames": 420
+    },
+    "ownership": {
+      "external_lock_preempts": true,
+      "stale_hazard_expires": true,
+      "fresh_hazard_resumes": true,
+      "physics_frames": 420
+    }
+  },
+  "trace_sha256": "e34cefd682810c054b80beeb46222d2af6cbc676dff6467d7ef017579102e78a"
+}
