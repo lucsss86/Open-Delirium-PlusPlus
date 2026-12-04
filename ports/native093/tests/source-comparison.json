@@ -1,0 +1,12 @@
+{
+  "original_source_sha256": "3d3c6fb3745a666af4c3daf437a5ef2cb75d21c1e73f0af9d1f57913fc51270d",
+  "head_source_sha256": "fa21b4e7d22897f79db092a6919d06b97e3cd69e525e26bebf88c55945db6199",
+  "module": "ArmPlacementImpl.cpp / HeadAvoid update",
+  "cases": 512,
+  "head_cases": 512,
+  "max_absolute_error": 2.384185791015625e-07,
+  "head_max_absolute_error": 0.0,
+  "tolerance": 4e-05,
+  "method": "compiled supplied original C++ algorithms vs actual compiled Rust SDK; test vector/packet adapters; identity dimensional scaling",
+  "not_tested": "Morpheme limb solver or full ImpactPredictor/Shield pipeline"
+}

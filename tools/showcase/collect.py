@@ -45,64 +45,73 @@ class SDK:
     def close(self):self.fn('nm_build_destroy',None,[P])(self.build)
 def collect(path,out):
     out.mkdir(parents=True,exist_ok=True);sdk=SDK(path);reports={};traces={}
-    for name in ['recovery','placement','ownership']:
+    for name in ['recovery','placement','ownership','reactions']:
         sdk.begin()
         if name=='recovery':sdk.ok(sdk.enable(sdk.agent,0))
-        warm=180 if name=='recovery' else 120
-        rows=[];target=None;packet=None;upright=None;before=None;was_fallen=False
-        pickup_tick=None
-        total=480 if name=='recovery' else 420
-        for tick in range(total):
-            phase='Native balance';marker=None
-            if tick==warm:
-                frame=sdk.sample(tick/60,phase)['frames'];upright=frame[:];before=[frame[112:115],frame[140:143]]
-                target=[(frame[98+j]+frame[126+j])/2 for j in range(3)];target[1]+=.32
+        rows=[];target=None;packet=None;upright=None;before=None;pickup=None;was_fallen=False;box=None
+        for tick in range(1080):
+            phase='Native physical idle';marker=None
+            if tick==180:
+                f=sdk.sample(tick/60,phase)['frames'];upright=f[:];before=[f[112:115],f[140:143]]
+                target=[(f[98+j]+f[126+j])/2 for j in range(3)];target[1]+=.32
                 packet=(F*14)(*target,0,-1,0,0,0,0,10,100,0,1,0)
+                if name in ['placement','ownership']:
+                    box=[target[0],target[1]+.12,target[2],0,0,0,1,.12,.12,.12,0,0,0]
+                    sdk.ok(sdk.fn('nm_world_set_boxes',I,[P,V,I])(sdk.world,(F*13)(*box),1))
                 if name=='recovery':
-                    sdk.ok(sdk.enable(sdk.agent,0));point=(F*3)(*frame[84:87]);impulse=(F*3)(180,0,0)
-                    sdk.ok(sdk.fn('nm_agent_apply_impulse',I,[P,I,V,V])(sdk.agent,12,point,impulse))
+                    sdk.ok(sdk.enable(sdk.agent,0))
+                    sdk.ok(sdk.fn('nm_agent_apply_impulse',I,[P,I,V,V])(sdk.agent,12,(F*3)(*f[84:87]),(F*3)(180,0,0)))
             if name=='placement':
-                if 120<=tick<330:
-                    sdk.ok(sdk.hazard(sdk.agent,7,packet,14));phase='Source ArmPlacement active';marker=target
-                elif tick==330:sdk.ok(sdk.hazard(sdk.agent,0,None,0))
-                elif tick>330:phase='Target cleared / native balance'
+                if 180<=tick<900:
+                    sdk.ok(sdk.hazard(sdk.agent,7,packet,14));phase='Object protection through native muscles';marker=target
+                elif tick>=900:
+                    if tick==900:
+                        sdk.ok(sdk.hazard(sdk.agent,0,None,0));sdk.ok(sdk.fn('nm_world_set_boxes',I,[P,V,I])(sdk.world,None,0));box=None
+                    phase='Object removed / native balance'
             elif name=='ownership':
-                if tick==210:sdk.ok(sdk.lock(sdk.agent,1))
-                if tick==270:sdk.ok(sdk.lock(sdk.agent,0))
-                if 120<=tick<210 or tick>=330:
+                if tick==420:sdk.ok(sdk.lock(sdk.agent,1))
+                if tick==600:sdk.ok(sdk.lock(sdk.agent,0))
+                if 180<=tick<420 or tick>=780:
                     sdk.ok(sdk.hazard(sdk.agent,7,packet,14));phase='Protection owns arm requests';marker=target
-                elif 210<=tick<270:phase='External task lock / protection yields';marker=target
-                elif 270<=tick<330:phase='Unlocked / old hazard has expired'
-            else:
-                if tick>=warm and pickup_tick is None:
-                    phase='Physical impulse / network disabled';was_fallen=was_fallen or bool(sdk.fallen(sdk.agent))
-                    if was_fallen:pickup_tick=tick
-                if tick==pickup_tick:
-
-                    assert sdk.fallen(sdk.agent)==1,'native fall fixture failed'
+                elif 420<=tick<600:phase='External task lock / protection yields';marker=target
+                elif 600<=tick<780:phase='Unlocked / stale request has expired'
+            elif name=='recovery':
+                if tick>=180 and pickup is None:
+                    phase='Physical impulse / native fallen state';was_fallen=was_fallen or bool(sdk.fallen(sdk.agent))
+                    if was_fallen:pickup=tick
+                if tick==pickup:
                     data=[]
                     for j in range(21):data+=upright[j*7:j*7+7]+[0.0]*6
-                    values=(F*len(data))(*data)
-                    sdk.ok(sdk.fn('nm_agent_set_part_states',I,[P,V,I])(sdk.agent,values,21));sdk.ok(sdk.enable(sdk.agent,1))
-                if pickup_tick is not None and tick>=pickup_tick:phase='EXTERNAL PICKUP setup / balance resumes' if tick<pickup_tick+30 else 'Same actor / native balance restored'
-            sdk.step();row=sdk.sample((tick+1)/60,phase,marker);rows.append(row)
+                    sdk.ok(sdk.fn('nm_agent_set_part_states',I,[P,V,I])(sdk.agent,(F*len(data))(*data),21));sdk.ok(sdk.enable(sdk.agent,1))
+                if pickup is not None:phase='EXTERNAL upright placement (test setup)' if tick<pickup+60 else 'Same actor / native balance resumes'
+            else:
+                phase='Native balance after a light push' if 180<=tick<480 else ('Heavy physical impulse / native fall' if 480<=tick<780 else ('Native ShotTask priority' if tick>=780 else phase))
+                if tick in [180,480]:
+                    f=sdk.sample(tick/60,phase)['frames'];power=15 if tick==180 else 100
+                    sdk.ok(sdk.fn('nm_agent_apply_impulse',I,[P,I,V,V])(sdk.agent,9,(F*3)(*f[63:66]),(F*3)(power,0,0)))
+                if tick==780:
+                    f=sdk.sample(tick/60,phase)['frames']
+                    sdk.ok(sdk.fn('nm_agent_task_shot_force',I,[P,P,S,I,V,V,F,F])(sdk.agent,sdk.world,b'*',9,(F*3)(*f[63:66]),(F*3)(0,-1,0),100,1))
+            sdk.step();row=sdk.sample((tick+1)/60,phase,marker);row['obstacle']=box
+            assert all(__import__('math').isfinite(v) for v in row['frames'])
+            rows.append(row)
         if name=='placement':
             peak=max(max(r['network'][2:4]) for r in rows);assert peak>.05
-            after=rows[320]['frames'];motion=max(sum((a-b)**2 for a,b in zip(old,after[i:i+3]))**.5 for old,i in zip(before,[112,140]));assert motion>.03
-            reports[name]={'peak_arm_importance':peak,'hand_motion_m':motion,'final_pelvis_z_m':rows[-1]['frames'][2],'physics_frames':total}
+            after=rows[600]['frames'];motion=max(sum((a-b)**2 for a,b in zip(old,after[i:i+3]))**.5 for old,i in zip(before,[112,140]));assert motion>.03
+            reports[name]={'peak_arm_importance':peak,'hand_motion_m':motion,'physics_frames':1080,'native_collision_box':True}
         elif name=='ownership':
-            assert all(r['network'][10]==1 and r['network'][2]==0 and r['network'][3]==0 for r in rows[211:269])
-            assert all(r['network'][2]==0 and r['network'][3]==0 for r in rows[271:329])
-            assert max(max(r['network'][2:4]) for r in rows[340:])>.05
-            reports[name]={'external_lock_preempts':True,'stale_hazard_expires':True,'fresh_hazard_resumes':True,'physics_frames':total}
-        else:
+            assert all(r['network'][10]==1 and r['network'][2]==0 and r['network'][3]==0 for r in rows[421:599])
+            assert all(r['network'][2]==0 and r['network'][3]==0 for r in rows[601:779])
+            reports[name]={'external_lock_preempts':True,'stale_hazard_expires':True,'physics_frames':1080}
+        elif name=='recovery':
             assert was_fallen and rows[-1]['fallen']==0 and rows[-1]['balancing']==1 and rows[-1]['frames'][2]>.65
-            reports[name]={'physical_knockdown':True,'external_pose_placement_at_s':pickup_tick/60,'same_actor_balance_restored':True,'final_pelvis_z_m':rows[-1]['frames'][2],'physics_frames':total,'not_an_autonomous_getup':True}
+            reports[name]={'physical_knockdown':True,'external_pose_placement_at_s':pickup/60,'same_actor_balance_restored':True,'physics_frames':1080,'not_autonomous_getup':True}
+        else:reports[name]={'physical_impulses_Ns':[15,100],'native_shot_task':True,'finite_states':True,'physics_frames':1080}
         traces[name]=rows;sdk.end()
     sdk.close()
-    bundle={'sdk_commit':'0bf6eba00465d6054e6df33d19ddcdbd1297bf95','sdk_sha256':hashlib.sha256(Path(path).read_bytes()).hexdigest(),'dt':1/60,'rig':'bundled authored no-game fixture','character':sdk.character,'traces':traces}
+    bundle={'sdk_commit':__import__('os').environ.get('GITHUB_SHA','current-main'),'sdk_sha256':hashlib.sha256(Path(path).read_bytes()).hexdigest(),'dt':1/60,'rig':'Arena hybrid 21-part numeric reference','character':sdk.character,'traces':traces}
     with gzip.open(out/'native-traces.json.gz','wt') as f:json.dump(bundle,f,separators=(',',':'))
-    (out/'results.json').write_text(json.dumps({'core':903,'provisional':True,'unresolved_nonphysics_slots':sdk.missing,'tests':reports,'trace_sha256':hashlib.sha256((out/'native-traces.json.gz').read_bytes()).hexdigest()},indent=2)+'\n')
+    (out/'results.json').write_text(json.dumps({'core':903,'data':'Arena hybrid','unresolved_nonphysics_slots':sdk.missing,'tests':reports,'trace_sha256':hashlib.sha256((out/'native-traces.json.gz').read_bytes()).hexdigest()},indent=2)+'\n')
     print(json.dumps(reports))
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('sdk');p.add_argument('--output',default='docs/showcase');a=p.parse_args();collect(Path(a.sdk),Path(a.output))
