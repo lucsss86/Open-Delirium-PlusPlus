@@ -1,0 +1,35 @@
+{
+  "core": 903,
+  "data": "Arena hybrid",
+  "unresolved_nonphysics_slots": 157,
+  "tests": {
+    "recovery": {
+      "physical_knockdown": true,
+      "external_pose_placement_at_s": 3.316666666666667,
+      "same_actor_balance_restored": true,
+      "physics_frames": 1080,
+      "not_autonomous_getup": true
+    },
+    "placement": {
+      "peak_arm_importance": 0.2701738476753235,
+      "hand_motion_m": 0.06369022619802595,
+      "physics_frames": 1080,
+      "native_collision_box": true
+    },
+    "ownership": {
+      "external_lock_preempts": true,
+      "stale_hazard_expires": true,
+      "physics_frames": 1080
+    },
+    "reactions": {
+      "physical_impulses_Ns": [
+        15,
+        100
+      ],
+      "native_shot_task": true,
+      "finite_states": true,
+      "physics_frames": 1080
+    }
+  },
+  "trace_sha256": "7776763f069f86abfa88083f608c1e960e24dad8549d2e3ab55271ac00baedd8"
+}
