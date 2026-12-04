@@ -57,7 +57,10 @@ def run(path, character=None, profile=None):
         assert frames[2]>.6, 'protection collapsed the native balancer'
         ok(lock(agent,1));ok(step(world,agents,1,1/60,1));status(agent,state,12)
         assert state[10]==1 and state[2]==0 and state[3]==0, 'external task did not preempt protection'
-        ok(lock(agent,0));ok(hazard(agent,0,None,0));ok(network_enable(agent,0))
+        for _ in range(20):ok(step(world,agents,1,1/60,1))
+        ok(lock(agent,0));ok(step(world,agents,1,1/60,1));status(agent,state,12)
+        assert state[2]==0 and state[3]==0,'stale hazard survived a long ownership lock'
+        ok(hazard(agent,0,None,0));ok(network_enable(agent,0))
         before=list(frames)
         point=(F*3)(*frames[:3]);impulse=(F*3)(12,0,0)
         ok(fn('nm_agent_apply_impulse',I,[P,I,V,V])(agent,0,point,impulse))
@@ -70,7 +73,7 @@ def run(path, character=None, profile=None):
         ok(fn('nm_agent_task_shot_force',I,[P,P,S,I,V,V,F,F])(agent,world,b'*',9,point,direction,100,1))
         ok(step(world,agents,1,1/60,1));status(agent,state,12)
         assert state[10]==1 and state[2]==0 and state[3]==0,'native ShotTask did not preempt network'
-        return {'native_shot_preemption':True,'core':903,'schema':1107,'provisional':True,'unresolved_nonphysics_slots':missing,'body_parts':count,'physics_frames':332,'native_arm_placement_max':max_placement,'hand_motion_metres':hand_delta,'external_preemption':True,'trace':trace,'impulse_response':True}
+        return {'stale_hazard_expiry':True,'native_shot_preemption':True,'core':903,'schema':1107,'provisional':True,'unresolved_nonphysics_slots':missing,'body_parts':count,'physics_frames':353,'native_arm_placement_max':max_placement,'hand_motion_metres':hand_delta,'external_preemption':True,'trace':trace,'impulse_response':True}
     finally:
         fn('nm_agent_destroy',None,[P])(agent);fn('nm_world_destroy',None,[P])(world);fn('nm_build_destroy',None,[P])(build)
 

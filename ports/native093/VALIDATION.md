@@ -14,7 +14,7 @@
   not the entire original limb solver, graph or collision-query subsystem.
 - Ordinary CI replays 64 sampled vectors per module without reference assets.
 - Actual native solver tests on authored no-game body and supplied Fred rig:
-  332 frames each, upright support, actual muscular hand movement, impulse
+  353 frames each, upright support, actual muscular hand movement, impulse
   response, explicit external lock and actual native ShotTask preemption.
 - Godot 4.7.2 loads the actual native GDExtension: 301-frame test passes, with
   no script errors or mocked physics. Native balancing, hand response, clear
@@ -36,3 +36,11 @@ reports reference/resource leaks; the isolated native GDExtension test exits
 cleanly. No original-game numerical parity, full Shield pipeline, full
 ImpactPredictor, original Morpheme limb solver or complete Euphoria recovery
 is claimed. See README for module-by-module scope and required pose input.
+
+Final recovery regression: real 180 N.s head impulse produces the native fallen
+state. Externally placing that same body upright is only the pickup test setup;
+the network must re-enable balance without actor replacement/get-up/task reset.
+It passes on the no-game fixture (375 frames) and supplied Fred rig (379 frames).
+A separate recovery-support timer accepts contact while landing, rather than
+waiting for settled idle until the limp body has already collapsed. Hazards
+expire while externally locked, and support timers reset when ownership yields.

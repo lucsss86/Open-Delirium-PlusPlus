@@ -19,7 +19,7 @@ use protection::*;
 pub(crate) struct NativeNetwork {
     enabled:bool,external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
     arms:[PlacementState;2],hazard_state:HazardState,shield:ShieldManagement,
-    stable:f32,down:f32,pose_owned:bool,
+    stable:f32,restore_supported:f32,down:f32,pose_owned:bool,
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
     shield_pose:Vec<Transform>,status:[f32;12],
 }
@@ -112,11 +112,11 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
         ||a.grab.is_some()||a.tackle.is_some()||a.shock>0.0||a.more.pose.is_some()||a.more.script.is_some()
         ||a.more.sit.is_some()||a.more.learned.is_some()||a.more.walk.is_some()||!a.more.leash.is_empty()
         ||a.agent.protection_native_task_busy();
-    net.status=[0.0;12];net.status[10]=lock as u8 as f32;
+    net.status=[0.0;12];net.status[10]=lock as u8 as f32;net.age+=dt;
     a.agent.set_protection_targets([None;2]);
     if !net.enabled||lock{
         // Do not issue stop messages or remove another owner's follows.
-        a.more.network=net;return;
+        net.stable=0.0;net.restore_supported=0.0;net.down=0.0;a.more.network=net;return;
     }
     let frames:Vec<_>=a.agent.doll.frames().collect();
     if frames.len()!=21{a.more.network=net;return}
@@ -132,11 +132,16 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     net.down=if !supported&&body&&velocity.length()<0.85&&spin<1.0{net.down+dt}else{0.0};
     net.status[0]=if supported{if net.stable>=0.2{0.0}else{1.0}}else if !feet&&!body{2.0}else if net.down>=0.35{4.0}else{3.0};
     net.status[1]=supported as u8 as f32;net.status[8]=(net.status[0]==4.0) as u8 as f32;
-    if supported&&net.stable>=0.2&&a.agent.fallen{
+    // Pickup/landing support needs a separate gate from settled idle: the limp
+    // body can be descending when its feet first touch. Confirm real contact,
+    // upright trunk and modest horizontal/spin speeds for three native frames.
+    let recovery_support=supported&&up.z>0.9&&Vec3::new(velocity.x,velocity.y,0.0).length()<0.8
+        &&velocity.z.abs()<2.0&&spin<2.0;
+    net.restore_supported=if recovery_support{net.restore_supported+dt}else{0.0};
+    if net.restore_supported>=0.05&&a.agent.fallen{
         a.agent.body_balance_stop();a.agent.fallen=false;
         with_tp(|tp|nm::task_balance(&mut a.agent,&a.build,&w.0,tp,"*",None,false));
     }
-    net.age+=dt;
     let hazard=net.hazard.filter(|_|net.age<0.25);
     let mut targets=[None;2];
     let mut shield_importance=0.0;let mut shield_direction=Vec3::ZERO;
