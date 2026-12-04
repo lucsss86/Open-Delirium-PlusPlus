@@ -75,3 +75,5 @@ glibc than this workspace; its source was reused, its binary was not silently
 replaced by a different engine. All three recorded test assertions passed.
 Android/Windows device execution and numerical parity with the original game
 are not established by these renders.
+
+The same collection and rendering pipeline also [passed in GitHub Actions](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47439271512). Its `open-delirium-native-showcases` artifact contains freshly generated renders and traces.
