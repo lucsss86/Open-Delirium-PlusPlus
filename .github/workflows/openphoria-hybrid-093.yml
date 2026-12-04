@@ -1,0 +1,29 @@
+name: OpenPhoria hybrid object reactions
+on:
+  push:
+    branches: [godot-openphoria-093]
+    paths:
+      - 'godot/openphoria093/**'
+      - '.github/workflows/openphoria-hybrid-093.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  godot-logic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Godot 4.7.2
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  /tmp/godot.zip' | sha256sum --check
+          unzip -q /tmp/godot.zip -d /tmp/openphoria-godot
+      - name: Execute network, perception and native-dispatch contract tests
+        shell: bash
+        run: |
+          set -o pipefail
+          /tmp/openphoria-godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot/openphoria093 --script tests/test_openphoria.gd 2>&1 | tee /tmp/openphoria-tests.log
+          grep -q 'OPENPHORIA_CHECKS=.* FAILURES=0' /tmp/openphoria-tests.log
+          if grep -q 'SCRIPT ERROR' /tmp/openphoria-tests.log; then exit 1; fi
