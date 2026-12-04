@@ -99,3 +99,8 @@ regression replay without redistributing the reference SDK.
 Original upstream license/attribution is preserved in prepared full-source
 artifacts. No proprietary game binary, extracted asset or whole reference SDK
 is committed here. Keep supplied game resources outside the source repository.
+
+Windows x86-64: `install_windows.py` adds the compiled SDK DLL and native bridge
+using LLVM-MinGW. The full SDK was also cross-compiled for
+`x86_64-pc-windows-gnullvm`; PE imports/entrypoint were inspected. Running the
+Windows executable on a Windows machine is still required for device validation.
