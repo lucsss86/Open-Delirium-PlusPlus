@@ -1,147 +1,196 @@
-<h1 align="center">Delirium Physics: No Game Needed</h1>
+# Open Delirium++
 
-<p align="center">
-  <b>The Delirium active-ragdoll playroom, running with no game files at all.</b><br>
-  No game assets required: nothing to own, nothing to find. Download it and play.
-</p>
+**Delirium's native character physics, extended with game-independent data,
+behaviour coordination and a Godot integration path.**
 
-<p align="center">
-  <img src="docs/no-game-moves.webp" alt="Moves: drunk, stagger, windmill, electrocute, flinch, ice" width="400" height="400">
-  <img src="docs/no-game-action.webp" alt="Action: shove, knocked down, shot, blast, wrecking ball, high fall" width="400" height="400">
-</p>
-<p align="center"><sub>Everything above was filmed in this fork with no game files present.</sub></p>
+A physical character should keep responding to the world while its behaviours
+work together. Open Delirium++ builds on Delirium's existing joints, muscles and
+reactions, then adds a coordinator for object protection, ownership and supported
+balance recovery. The engine is still Rust; “++” means extensions, not a C++ rewrite.
 
-> [!NOTE]
-> **This is a modified fork of [Delirium Physics](https://github.com/PVCPC/delirium-physics)** (GPL-3.0-only), based on
-> its 0.7.0 source. It is not the original and is not made or endorsed by its authors. The one change: the original
-> needs files from a game you own to start, and this fork does not. What was changed, and how close the result is, is
-> written up in [docs/no-game.md](docs/no-game.md).
+> **Where the current work lives:** the native 0.9.3 build is on
+> [**native-093-network**](https://github.com/lucsss86/deliorium-sandbox/tree/native-093-network),
+> under `ports/native093`. The default `main` branch still contains the older
+> no-game playroom source. Building that legacy room does not automatically select
+> the new SDK. This README documents both paths and labels the difference.
 
-## No game assets required
+## See the additions
 
-The original Delirium reads its numbers, its character, its animations and its weapon settings out of a game you
-have to own. This fork ships its own stand-ins for all of them, so nothing has to be supplied:
+These are **new diagnostic renders of actual native solver output**, using the
+bundled authored no-game mannequin. They are not AI-generated motion, captured
+GTA footage or Arena screenshots. The target crosshair is a supplied SDK input,
+not a colliding prop. All poses except the explicitly labelled pickup setup
+come from the native simulation.
 
-| The original reads from the game | This fork uses instead |
-|---|---|
-| About 700 engine numbers | Our own table, worked out from Delirium's source and docs |
-| The character (joints, limits, muscles, masses, shapes) | Our own stand-in body, measured from Delirium's own pictures |
-| Get-up animations | Our own, generated with NVIDIA's Kimodo text-to-motion model and fitted to the body, with hands and feet planted on the floor |
-| Idle, walk, run, sprint, gun and punch animations | Our own, hand-written key poses |
-| Weapon and reaction settings | Our own estimates on top of the SDK's defaults |
+### Object protection through native muscles
 
-**No game file, and no number taken from one, is in this repository, and none was looked at to make it.**
+![Source ArmPlacement running through native muscles](docs/showcase/placement.webp)
 
-### What to expect
+The host supplies a nearby target. A ported ArmPlacement calculation produces
+weighted requests, and Delirium's existing IK and muscles move the arms while
+native balance remains active. This run measured roughly **6 cm of hand motion**.
+It is an isolated arm-response test, not a finished full-body Shield demonstration.
 
-It is the real Delirium engine code running, on stand-in data. So, honestly:
+### Behaviours taking turns instead of fighting
 
-- **Homer moves differently from the real Delirium.** Many of the numbers, and all of the masses, joint limits and
-  muscle strengths, are estimates. He stands, balances, stumbles, recovers, falls and gets back up, but not exactly
-  as he does with the game's data.
-- **Checked here:** standing and balancing, shoves (a light one he rides out, a hard one floors him), getting up
-  from his front and his back, drunk, stagger, electrocute, flinch, ice, being thrown by a blast, pistol damage.
-- **Missing without the game:** the Hero's fight moves (there is one plain punch instead) and each weapon's own
-  reaction settings.
-- **Also seen working** (in the clips above): the wrecking ball and the high fall.
-- **Not tested here:** grabbing, climbing, the other stages and Portal mode. The taxi did not appear in a quick try.
-- **Want the real thing?** Point it at your own copy of the game exactly as the original does (`--game <folder>`).
-  This fork still supports that, and then uses the game's data instead of the stand-ins.
+![Protection yields to another owner](docs/showcase/ownership.webp)
 
-## Play it
+A higher-priority external owner locks protection. Its arm-request weights fall
+to zero, the body keeps simulating, and the old hazard expires. A fresh request
+is required before protection resumes. “Network” means behaviour coordination
+here, not multiplayer or internet networking.
 
-**Windows, ready-built (nothing to install)**
+### Balance after an assisted pickup
 
-1. Download `delirium-no-game-<version>-windows.zip` from the latest [release](../../releases/latest).
-2. Unpack it anywhere.
-3. Double-click **`Play Delirium (no game).bat`**.
+![The same actor resumes native balance after explicit upright placement](docs/showcase/recovery.webp)
 
-**Build it yourself**
+An impulse triggers the native fallen state. The test then **explicitly places
+that same actor upright** to represent an assisted pickup. Native BodyBalance
+resumes without actor replacement. This is not an autonomous get-up animation
+or a claim that every fallen pose can recover this way.
 
-1. Download this repository (green **Code** button → **Download ZIP**) and unpack it, or clone it.
-2. Double-click **`Play Delirium (no game).bat`**. The first run builds the room, which takes a few minutes and needs
-   [Rust](https://rustup.rs) and Microsoft's free C++ build tools. After that it starts in seconds.
-
-Building by hand on any system: `cargo build --release -p delirium-room`, then run `target/release/delirium-room`
-with no arguments. Only Windows has been tried with this fork.
-
-## Open source: change it, improve it
-
-Everything here is open source under the GPL-3.0, and the ready-built download is made from exactly the code in this
-repository. You are welcome to fork it and make it better.
-
-1. Click **Fork** at the top of this page, then clone your fork.
-2. Change the code and rebuild with `cargo build --release -p delirium-room` (a few minutes the first time, quicker
-   after).
-3. Share it: open a pull request here, or publish your own fork. Keep the GPL-3.0 license, keep the source public,
-   and say that your version is modified.
-
-Good places to start:
-
-- **The stand-in numbers** (`crates/delirium-data/src/kv-own.txt`): every line says how sure it is. About 270 are
-  medium or low confidence, and better values make Homer move better.
-- **The stand-in body** (`tools/make_character.py`): masses, joint limits and muscle strengths are estimates.
-- **Animations** (`crates/delirium-room/src/getup.rs`): the get-ups, walk, run and punch. The Hero's fight moves are
-  still missing.
-- **The untested parts**: grabbing, climbing, the taxi, the other stages.
-
-One rule to keep the project clean: **never add game files, or numbers taken out of them.** The point of this fork
-is that it needs none.
+[Showcase details, measurements and exact test setup](docs/showcase/README.md)
 
 ## What Delirium is
 
-A physics playground for an active ragdoll. Homer isn't animated. His muscles keep him standing, so he balances,
-stumbles, braces, flails and falls on his own. Push him, shoot him, throw things at him, or step in as Hero.
+[Delirium Physics](https://github.com/PVCPC/delirium-physics) is the upstream Rust
+project reconstructing Euphoria-style active-ragdoll character physics. It
+provides the articulated body, native balancing and reaction controllers, physics
+solver, SDK and original playroom. An active ragdoll uses joint drives and muscle
+control to respond physically rather than displaying only a fixed animation.
+Animation can still participate in locomotion, get-up and other host-controlled
+activities; this project does not claim that all character movement is unanimated.
 
-Delirium is a reverse-engineered port of Euphoria, NaturalMotion's ragdoll and character physics engine, rewritten
-in Rust by the [original project](https://github.com/PVCPC/delirium-physics). It comes with an
-SDK (C, C++, C#, Python) and plugins for Unity, Unreal Engine 5 and Godot 4. Neither the original nor this fork is
-affiliated with or endorsed by Rockstar Games, Take-Two Interactive or NaturalMotion.
+Open Delirium++ is a **modified fork**, not an official upstream release or a
+finished replacement for all of GTA IV's Euphoria. It is not affiliated with
+NaturalMotion, Rockstar Games or Take-Two Interactive.
 
-## Controls
+## What this fork adds
 
-| | |
-|---|---|
-| **Click** | poke a body part |
-| **Drag** | pull a body part around |
-| **Shift + click** | shoot him |
-| **1 / 2 / 3** (or Ctrl + point) | throw a ball, a box or a crate |
-| **Right drag, wheel** | turn and zoom the camera |
-| **[ / ]** | slower / faster (down to 1/16) |
-| **Space** | pause |
-| **R** | reset his pose |
-| **X** | stop all behaviours |
-| **H** | hide the panels |
-| **F11** | fullscreen on / off |
+| Addition | What it does today |
+| --- | --- |
+| Actual 0.9.3 native build | Compiles verified upstream 0.9.3 engine/SDK source, rather than updating only a host version label |
+| Stand-in number migration | Maps the inherited data by complete record identity despite shifted indices; labels provisional values |
+| Authored behaviour coordinator | Tracks Idle, Disturbed, Airborne, Fallen and Get-up request status per actor |
+| Source-based ArmPlacement | Calculates protective arm requests and feeds them into Delirium's native IK/muscles |
+| Hazard/shield decision work | Adds source-based hazard decisions and a subset of ShieldManagement; full Shield remains unfinished |
+| Ownership and expiry | Yields to native/host tasks and prevents stale hazards from returning after a lock |
+| Supported balance recovery | Restarts native balance on the same actor when the support and motion gates pass |
+| Removed automatic dodge | Disables the authored automatic dodge/sidestep; native corrective balance stepping remains |
+| Godot integration kit | Exposes the native API and adds late host ownership checks; preserves the existing sandbox integration path |
+| Reproducible evidence | Native tests, source-comparison records, fresh solver traces, render scripts and CI artifacts |
 
-Choose reactions under **Reactions** in the left dock. Every shortcut is listed under **Help** in the room.
+```mermaid
+flowchart TD
+    S["Body support and hazard input"] --> N["Behaviour network and ownership"]
+    N --> A["Weighted arm requests"]
+    A --> P["Native IK, muscles and physics"]
+    B["Balance and priority reactions"] --> P
+    P --> S
+```
 
-**Hero mode** (the Hero button): **WASD** walk (Shift run, Ctrl sprint), **left click** punch, **1** fists,
-**2–0** guns, **mouse wheel** next / previous weapon.
+The coordinator does not create a second physical character. Existing native
+shots, grabs, brace/high-fall tasks and registered host owners take priority over
+its protection writes. Existing animation, combat, freefall and get-up controllers
+still have responsibilities; the whole sandbox is not exclusively scheduled by
+this small graph yet. Get-up status is a **request**, not a complete new get-up solver.
 
-## For developers
+## How it was built, in plain language
 
-- `crates/delirium`: the engine
-- `crates/delirium-sdk`: the C API, bindings for C++, C# and Python, plugins for Unity, Unreal Engine 5 and Godot 4
-- `crates/delirium-room`: the room
-- `crates/delirium-data`: readers for the game's file formats, and the stand-in number table (`src/kv-own.txt`)
-- `tools/`: this fork's own helpers (filming, the stand-in character, the Kimodo get-up pipeline)
+We start from the actual upstream 0.9.3 source archive, verify its hash, apply a
+small native overlay and compile the SDK. The inherited no-game fork supplies an
+authored body and stand-in numerical profile. New table records shifted the old
+indices, so the preparation script matches records by identity instead of copying
+numbers into potentially wrong slots.
 
-Where the stand-ins live and how each was made: [docs/no-game.md](docs/no-game.md). The original's guides still
-apply to the engine itself: [Modding: start here](docs/start-here.md), [How it works](docs/how-it-works.md),
-[Modding](docs/modding.md). Those guides describe the original, including its game-files requirement for the SDK; this
-fork changed the Playroom's start-up, and the SDK's requirement is described in [docs/no-game.md](docs/no-game.md).
+The protection work uses selected calculations from the user-supplied C++
+reference. Those calculations are ported into Rust and checked against the
+compiled reference code. An authored adapter connects their output to Delirium's
+existing limb IK and muscle drives. Godot supplies scene information through the
+C ABI; the body continues to run in the native engine.
 
-Generating new get-ups needs your own [Kimodo](https://github.com/nv-tlabs/kimodo) install (see
-[docs/no-game.md](docs/no-game.md)); the two in use are already built in.
+This is a **Morpheme-inspired coordination design**, not a recovered original
+Morpheme graph or its original limb solver. The supplied reference SDK is private
+analysis material, not a bundled runtime dependency or a downloadable game asset.
 
-## Credits and license
+[Read the implementation story and diagrams](docs/how-open-delirium-is-made.md)
 
-- **Delirium Physics** by its original authors: <https://github.com/PVCPC/delirium-physics>. All of the engine, the
-  room and the SDK are theirs. This fork adds the no-game start-up and its stand-in data.
-- **Get-up motions** were generated with NVIDIA's [Kimodo](https://github.com/nv-tlabs/kimodo) (model under the
-  NVIDIA Open Model License; its text encoder is Meta's Llama 3) and then retargeted and planted by this fork's code.
-- Third-party assets of the original: [CREDITS.md](CREDITS.md).
+## Where the code and data come from
 
-**GPL-3.0-only** (see [LICENSE](LICENSE)), the same as the original. If you share a changed version, keep that
-license, pass on the source, and say that it is modified.
+| Project or resource | What we use it for |
+| --- | --- |
+| [PVCPC/delirium-physics](https://github.com/PVCPC/delirium-physics) | Upstream engine, native tasks, SDK, playroom and verified 0.9.3 source |
+| [ronokopl/delirium-physics-no-game](https://github.com/ronokopl/delirium-physics-no-game) | Inherited authored body, stand-in values and legacy no-game startup/motion work |
+| [lucsss86/OpenPhoria](https://github.com/lucsss86/OpenPhoria) | Earlier project and behaviour-network design lineage; not a separately linked C++ runtime |
+| User-supplied EuphoriaRuntime reference | Original C++ comparison input for selected protection calculations; whole SDK is not vendored |
+| [Godot](https://godotengine.org/) | Scene/UI host and native integration target |
+| [NVIDIA Kimodo](https://github.com/nv-tlabs/kimodo) | Motion-generation pipeline credited by the inherited no-game fork; not used to generate these new solver traces |
+
+Rust/Cargo, the upstream math/serialization dependencies and the C bridge make
+the runtime build possible. Python/ctypes records the showcases; Pillow, NumPy
+and Matplotlib render the documentation. Those rendering packages are not engine
+or game-runtime dependencies. Original attribution remains in
+[CREDITS.md](CREDITS.md), [LICENSE](LICENSE) and the prepared upstream source.
+
+## What has been tested
+
+The successful [native milestone workflow](https://github.com/lucsss86/deliorium-sandbox/actions/runs/47433041846)
+builds Linux and Android ARM64 SDK libraries and publishes the complete prepared
+source, provenance and reports in **`actual-delirium093-native-sdk`**.
+
+- Number migration tests cover record identity, physics-slot coverage and invalid inputs.
+- Native solver tests exercise real muscles, impulse response, native ShotTask priority, external locks and stale-hazard expiry.
+- The recorded source comparisons cover **512 ArmPlacement + 512 HeadAvoid update cases**. Ordinary CI replays sampled vectors without the private reference SDK.
+- Previous Godot tests exercised the real GDExtension and a stationary-prop host scenario; the new animations above isolate the native SDK path.
+- The fresh documentation run records **1,320 native physics frames** across three asserted showcase scenarios. [Results](docs/showcase/results.json) and full traces are included.
+- Windows SDK/bridge cross-compilation and application export were performed in the preceding milestone. Android/Windows **device execution is still unverified** here.
+
+The comparison errors concern individual calculations, not full-game parity.
+The standalone values and body are provisional; physically plausible output is
+not proof of identical original Euphoria reactions.
+
+## What remains unfinished
+
+- Full original ImpactPredictor and BraceChooser/ArmBrace integration.
+- Complete Shield pose/spine/quaternion routing. A missing pose is reported;
+  proximity protection does **not** silently substitute NMBrace or justbrace.
+- HeadAvoid's physical head/spine adapter. Its update math is compiled/tested;
+  that alone is not a fully working avoidance behaviour.
+- Universal balance recovery across arbitrary poses and controller histories.
+  An exploratory prolonged floor-lift fixture did not establish successful recovery.
+- Complete scheduling of every sandbox controller through the new network.
+- Godot exposure of upstream animal/furniture/model-import/playroom features.
+  **RDR2 animals are not added by these changes.**
+- Arena migration, broader device testing and original-game numerical parity.
+
+## Get the native build
+
+1. Select [native-093-network](https://github.com/lucsss86/deliorium-sandbox/tree/native-093-network).
+2. Open the successful [Actions run](https://github.com/lucsss86/deliorium-sandbox/actions/runs/47433041846).
+3. Download **`actual-delirium093-native-sdk`** under Artifacts.
+
+That artifact contains SDK libraries and source, **not a complete APK, Windows
+sandbox app or Arena build**. Integrating it into an existing sandbox requires
+rebuilding its bridge and using the integration kit. Linux CI binaries may need
+a local rebuild when the host glibc is older than the runner's.
+
+For a native build from source, check out that branch and run:
+
+```sh
+python ports/native093/prepare.py --output /tmp/open-delirium-native
+cargo test --locked --manifest-path /tmp/open-delirium-native/Cargo.toml -p delirium-data --features provisional --lib
+cargo build --locked --manifest-path /tmp/open-delirium-native/Cargo.toml -p delirium-sdk --features hybrid
+python ports/native093/test_native.py /tmp/open-delirium-native/target/debug/libdelirium_physics.so
+python ports/native093/test_support_restore.py /tmp/open-delirium-native/target/debug/libdelirium_physics.so
+```
+
+Godot installers, Windows notes, module scope and remaining work are described in
+[`ports/native093/README.md` on the native branch](https://github.com/lucsss86/deliorium-sandbox/blob/native-093-network/ports/native093/README.md).
+The provisional build requires no GTA IV executable or installation. The ordinary
+SDK showcase uses only the authored no-game fixture; private hybrid host assets
+are separate and are not added to this source repository.
+
+For the older no-game playroom, its controls, generated motions and historical
+build instructions, see [README-legacy.md](README-legacy.md) and
+[docs/no-game.md](docs/no-game.md). Those legacy instructions do not describe the
+new Godot/native SDK milestone.
