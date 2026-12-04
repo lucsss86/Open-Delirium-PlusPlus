@@ -9,7 +9,7 @@ reactions, then adds a coordinator for object protection, ownership and supporte
 balance recovery. The engine is still Rust; “++” means extensions, not a C++ rewrite.
 
 > **Where the current work lives:** the native 0.9.3 build is on
-> [**native-093-network**](https://github.com/lucsss86/deliorium-sandbox/tree/native-093-network),
+> [**native-093-network**](https://github.com/lucsss86/Open-Delirium-PlusPlus/tree/native-093-network),
 > under `ports/native093`. The default `main` branch still contains the older
 > no-game playroom source. Building that legacy room does not automatically select
 > the new SDK. This README documents both paths and labels the difference.
@@ -134,7 +134,7 @@ or game-runtime dependencies. Original attribution remains in
 
 ## What has been tested
 
-The successful [native milestone workflow](https://github.com/lucsss86/deliorium-sandbox/actions/runs/47433041846)
+The successful [native milestone workflow](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47433041846)
 builds Linux and Android ARM64 SDK libraries and publishes the complete prepared
 source, provenance and reports in **`actual-delirium093-native-sdk`**.
 
@@ -148,6 +148,8 @@ source, provenance and reports in **`actual-delirium093-native-sdk`**.
 The comparison errors concern individual calculations, not full-game parity.
 The standalone values and body are provisional; physically plausible output is
 not proof of identical original Euphoria reactions.
+
+The new [Native solver showcases workflow](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47439271512) also passed on GitHub. It records fresh solver traces, checks the three scenarios and renders the animations automatically; its artifact is **`open-delirium-native-showcases`**.
 
 ## What remains unfinished
 
@@ -165,8 +167,8 @@ not proof of identical original Euphoria reactions.
 
 ## Get the native build
 
-1. Select [native-093-network](https://github.com/lucsss86/deliorium-sandbox/tree/native-093-network).
-2. Open the successful [Actions run](https://github.com/lucsss86/deliorium-sandbox/actions/runs/47433041846).
+1. Select [native-093-network](https://github.com/lucsss86/Open-Delirium-PlusPlus/tree/native-093-network).
+2. Open the successful [Actions run](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47433041846).
 3. Download **`actual-delirium093-native-sdk`** under Artifacts.
 
 That artifact contains SDK libraries and source, **not a complete APK, Windows
@@ -185,7 +187,7 @@ python ports/native093/test_support_restore.py /tmp/open-delirium-native/target/
 ```
 
 Godot installers, Windows notes, module scope and remaining work are described in
-[`ports/native093/README.md` on the native branch](https://github.com/lucsss86/deliorium-sandbox/blob/native-093-network/ports/native093/README.md).
+[`ports/native093/README.md` on the native branch](https://github.com/lucsss86/Open-Delirium-PlusPlus/blob/native-093-network/ports/native093/README.md).
 The provisional build requires no GTA IV executable or installation. The ordinary
 SDK showcase uses only the authored no-game fixture; private hybrid host assets
 are separate and are not added to this source repository.
