@@ -187,6 +187,7 @@ func _threat(f:PackedFloat32Array,m:PackedFloat32Array,vel:Vector3,s:Dictionary)
 	# Authored scene perception. The native NMBrace/BraceForImpact controller
 	# remains the original physical response; this scanner is not a recovered GTA task.
 	var best:Dictionary={};var best_score:float=0.0
+	var near_range:float=clampf(brace_range,0.15,1.4)
 	for entry in hazard_sources:
 		if not is_instance_valid(entry["node"]):continue
 		var node:Node3D=entry["node"]
@@ -205,7 +206,7 @@ func _threat(f:PackedFloat32Array,m:PackedFloat32Array,vel:Vector3,s:Dictionary)
 			var rel:Vector3=surface_vel-pv
 			var gap:float=p.distance_to(near)
 			var closing:float=(p-near).normalized().dot(rel)
-			var close_prop:bool=bool(entry["moving"]) and part in [8,9,12] and gap<0.58 and closing>=-0.08
+			var close_prop:bool=bool(entry["moving"]) and part in [8,9,12] and gap<near_range and closing>=-0.08
 			if not close_prop and (closing<0.35 or gap>prediction*rel.length()+1.0):continue
 			var radius:float=0.20 if part==12 else (0.17 if part in [2,5] else 0.29)
 			var sec:float=_impact_time(t.affine_inverse()*p,t.basis.inverse()*(-rel),h+Vector3.ONE*radius)
@@ -218,10 +219,10 @@ func _threat(f:PackedFloat32Array,m:PackedFloat32Array,vel:Vector3,s:Dictionary)
 			var local:Vector3=moved.affine_inverse()*surface
 			var mass_factor:float=clampf(sqrt(maxf(float(entry["mass"]),1.0)/30.0),0.60,2.4) if entry["moving"] else 1.0
 			var importance:float=maxf(0.06,1.0-sec/maxf(prediction,0.01))*clampf(closing/3.0,0.12,2.0)*(1.35 if part==12 else (0.68 if part in [2,5] else 1.0))*mass_factor
-			if close_prop:importance=maxf(importance,clampf((0.58-gap)/0.58,0.10,0.75)*(1.15 if part==12 else 1.0))
+			if close_prop:importance=maxf(importance,clampf((near_range-gap)/near_range,0.10,0.75)*(1.15 if part==12 else 1.0))
 			if is_instance_valid(s["hazard_node"]) and node==s["hazard_node"]:importance*=1.20
 			if importance>best_score:
-				best_score=importance;best={"point":surface,"local":local,"index":entry["index"],"node":node,"look":near,"velocity":surface_vel,"time":sec,"gap":gap,"head":part==12,"closing":closing,"score":importance,"mass":entry["mass"],"moving":entry["moving"],"speed":surface_vel.length(),"part":part,"half":h,"source_center":t.origin,"close_object":close_prop,"native_brace":closing>=0.35 and is_finite(sec) and sec<0.45}
+				best_score=importance;best={"point":surface,"local":local,"index":entry["index"],"node":node,"look":near,"velocity":surface_vel,"time":sec,"gap":gap,"head":part==12,"closing":closing,"score":importance,"mass":entry["mass"],"moving":entry["moving"],"speed":surface_vel.length(),"part":part,"half":h,"source_center":t.origin,"close_object":close_prop,"native_brace":closing>=protect_speed and is_finite(sec) and sec<0.45}
 	return best
 func _edge(f:PackedFloat32Array)->Dictionary:
 	var chest:Vector3=_p(f,9);var pelvis:Vector3=_p(f,0)
@@ -841,7 +842,7 @@ func tick(dt:float)->void:
 			threat=s.get("network_threat",{}) if awareness and object_reactions and host.auto_hazard else {}
 			s["threat_live"]=false
 			if not threat.is_empty():
-				var imminent:bool=bool(threat.get("close_object",false)) or (float(threat["time"])<0.45 and float(threat["closing"])>0.35)
+				var imminent:bool=bool(threat.get("close_object",false)) or bool(threat.get("native_brace",false))
 				if host.hazard_brace and (host.extra_flags&128)!=0 and imminent and runtime.is_balancing(id) and not runtime.is_fallen(id):
 					s["hazard_node"]=threat["node"];s["hazard_score"]=threat["score"];s["hazard_part"]=threat["part"]
 					s["hazard_head"]=bool(threat["head"]) and float(threat["time"])<protect_time

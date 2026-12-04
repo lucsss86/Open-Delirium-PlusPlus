@@ -114,12 +114,18 @@ func _run()->void:
 	var threat:Dictionary=aw._threat(host.runtime.frames,host.runtime.part_motion(0),Vector3.ZERO,state)
 	check(not threat.is_empty() and threat.get("close_object",false),"stationary nearby object detected")
 	check(not threat.get("native_brace",true),"stationary prop uses compact contact response")
+	aw.brace_range=0.2
+	check(aw._threat(host.runtime.frames,host.runtime.part_motion(0),Vector3.ZERO,state).is_empty(),"activation-range setting changes close-object detection")
+	aw.brace_range=0.65
 	prop.position=Vector3(0,1.3,-4.0)
 	check(aw._threat(host.runtime.frames,host.runtime.part_motion(0),Vector3.ZERO,state).is_empty(),"distant stationary prop ignored")
 	prop.position=Vector3(0,1.3,-2.0);aw.hazard_sources=[_source(prop,Vector3(0,0,5))]
 	threat=aw._threat(host.runtime.frames,host.runtime.part_motion(0),Vector3.ZERO,state)
 	check(not threat.is_empty() and threat.get("native_brace",false),"incoming object selects native NMBrace")
 	check(float(threat.get("time",INF))<0.45,"swept collision arrives before activation threshold")
+	aw.protect_speed=6.0
+	check(not aw._threat(host.runtime.frames,host.runtime.part_motion(0),Vector3.ZERO,state).get("native_brace",true),"minimum closing-speed setting controls original-task entry")
+	aw.protect_speed=1.2
 	aw.hazard_sources=[_source(prop,Vector3(0,0,-5))]
 	check(aw._threat(host.runtime.frames,host.runtime.part_motion(0),Vector3.ZERO,state).is_empty(),"receding object ignored")
 	prop.position=Vector3(3,1.3,-2.0);aw.hazard_sources=[_source(prop,Vector3(0,0,5))]
