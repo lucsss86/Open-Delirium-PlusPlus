@@ -27,6 +27,7 @@ jobs:
           cargo test --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-data --features provisional --lib
           cargo build --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-sdk --features hybrid
           python ports/native093/test_native.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/native093-physics.json
+          python ports/native093/tests/replay_protection.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/protection-regression.json
       - name: Compile complete SDK for Android ARM64
         shell: bash
         run: |
@@ -45,9 +46,9 @@ jobs:
           cp /tmp/delirium093/target/aarch64-linux-android/release/libdelirium_physics.so native-sdk/android/libdelirium_room.so
           "$TOOLCHAIN/llvm-strip" --strip-debug native-sdk/android/libdelirium_room.so
           cp /tmp/delirium093/target/debug/libdelirium_physics.so native-sdk/linux/libdelirium_room.so
-          cp /tmp/delirium093/NATIVE093-PROVENANCE.json /tmp/native093-physics.json native-sdk/
+          cp /tmp/delirium093/NATIVE093-PROVENANCE.json /tmp/native093-physics.json /tmp/protection-regression.json native-sdk/
           readelf --dyn-syms --wide native-sdk/android/libdelirium_room.so > native-sdk/exports.txt
-          for symbol in nm_core_version nm_unlock_own nm_init_character nm_agent_task_balance nm_agent_task_brace nm_world_step_agents nm_agent_task_high_fall nm_agent_task_shot; do
+          for symbol in nm_agent_network_enable nm_agent_network_hazard nm_agent_network_status nm_protection_placement_math nm_protection_head_math nm_core_version nm_unlock_own nm_init_character nm_agent_task_balance nm_agent_task_brace nm_world_step_agents nm_agent_task_high_fall nm_agent_task_shot; do
             grep -q " $symbol$" native-sdk/exports.txt
           done
           tar --exclude='./target' -czf native-sdk/full-native093-source.tar.gz -C /tmp/delirium093 .

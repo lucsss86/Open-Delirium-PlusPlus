@@ -27,6 +27,18 @@ def prepare(root, legacy, overlay):
     p=root/'crates/delirium-data/Cargo.toml';p.write_text(p.read_text()+'\n[features]\nprovisional = []\n')
     p=root/'crates/delirium-sdk/Cargo.toml';p.write_text(p.read_text()+'\n[features]\nhybrid = ["delirium-data/provisional"]\n')
     p=root/'crates/delirium-sdk/src/lib.rs';s=p.read_text()+'\n#[cfg(feature="hybrid")]\nmod hybrid;\n';p.write_text(s)
+    p=root/'crates/delirium/src/nm.rs';s=p.read_text()
+    s=s.replace('mod locomotion_drive;','mod locomotion_drive;\nmod protection_control;\npub use protection_control::ProtectionTarget;')
+    s=s.replace('pub struct Agent {','pub struct Agent {\n    protection_targets: [Option<ProtectionTarget>;2],')
+    s=s.replace('let mut a = Agent {','let mut a = Agent { protection_targets: [None;2],')
+    marker='        let dt = phys_dt;'
+    assert s.count(marker)==1
+    s=s.replace(marker,'        self.apply_protection_targets(build, &frames);\n'+marker);p.write_text(s)
+    p=root/'crates/delirium-sdk/src/lib.rs';s=p.read_text()
+    s=s.replace('struct More {','struct More {\n    #[cfg(feature="hybrid")]\n    network: hybrid::NativeNetwork,')
+    marker='    more_step(a, w, dt);'
+    assert s.count(marker)==1
+    s=s.replace(marker,marker+'\n    #[cfg(feature="hybrid")]\n    hybrid::network_step(a,w,dt);');p.write_text(s)
     core_slots=sorted({int(i) for f in (root/'crates/delirium/src').rglob('*.rs') for i in re.findall(r'kv!\((\d+)',f.read_text())})
     (d/'kv-core-slots.txt').write_text(' '.join(map(str,core_slots)))
     inventory={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'crates/delirium/src').rglob('*.rs')}

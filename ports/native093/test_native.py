@@ -35,13 +35,42 @@ def run(path, character=None, profile=None):
             assert max(abs(x) for j,x in enumerate(frames) if j%7<3)<50,f'escaped frame {i}'
             if i in [0,59,119,179]:trace.append({'frame':i+1,'pelvis':list(frames[:3]),'head':list(frames[84:87])})
         assert frames[2]>0.65 and frames[86]>1.35, "balancer did not remain upright"
+        network_enable=fn('nm_agent_network_enable',I,[P,I])
+        hazard=fn('nm_agent_network_hazard',I,[P,I,V,I])
+        status=fn('nm_agent_network_status',I,[P,V,I]);state=(F*12)()
+        lock=fn('nm_agent_network_lock',I,[P,I])
+        ok(network_enable(agent,1))
+        hand_before=[list(frames[16*7:16*7+3]),list(frames[20*7:20*7+3])]
+        target=[(frames[14*7+j]+frames[18*7+j])/2 for j in range(3)]
+        target[1]+=.32
+        packet=(F*14)(*target,0,-1,0,0,0,0,10,100,0,1,0)
+        max_placement=0.0
+        for j in range(120):
+            ok(hazard(agent,7,packet,14));ok(step(world,agents,1,1/60,1))
+            assert status(agent,state,12)==12
+            max_placement=max(max_placement,state[2],state[3])
+        assert read(agent,frames,count)==count and all(math.isfinite(x) for x in frames)
+        hand_after=[list(frames[16*7:16*7+3]),list(frames[20*7:20*7+3])]
+        hand_delta=max(math.dist(x,y) for x,y in zip(hand_before,hand_after))
+        assert max_placement>.05, 'native ArmPlacement never took ownership'
+        assert hand_delta>.03, f'no actual muscular hand response: {hand_delta}'
+        assert frames[2]>.6, 'protection collapsed the native balancer'
+        ok(lock(agent,1));ok(step(world,agents,1,1/60,1));status(agent,state,12)
+        assert state[10]==1 and state[2]==0 and state[3]==0, 'external task did not preempt protection'
+        ok(lock(agent,0));ok(hazard(agent,0,None,0));ok(network_enable(agent,0))
         before=list(frames)
         point=(F*3)(*frames[:3]);impulse=(F*3)(12,0,0)
         ok(fn('nm_agent_apply_impulse',I,[P,I,V,V])(agent,0,point,impulse))
         for i in range(30):ok(step(world,agents,1,1/60,1))
         assert read(agent,frames,count)==count and all(math.isfinite(x) for x in frames)
         assert max(abs(x-y) for x,y in zip(before,frames))>1e-4,'no physical response'
-        return {'core':903,'schema':1107,'provisional':True,'unresolved_nonphysics_slots':missing,'body_parts':count,'physics_frames':210,'trace':trace,'impulse_response':True}
+        # Actual native ShotTask must preempt the network without a host lock.
+        ok(network_enable(agent,1));ok(hazard(agent,7,packet,14))
+        point=(F*3)(*frames[9*7:9*7+3]);direction=(F*3)(0,-1,0)
+        ok(fn('nm_agent_task_shot_force',I,[P,P,S,I,V,V,F,F])(agent,world,b'*',9,point,direction,100,1))
+        ok(step(world,agents,1,1/60,1));status(agent,state,12)
+        assert state[10]==1 and state[2]==0 and state[3]==0,'native ShotTask did not preempt network'
+        return {'native_shot_preemption':True,'core':903,'schema':1107,'provisional':True,'unresolved_nonphysics_slots':missing,'body_parts':count,'physics_frames':332,'native_arm_placement_max':max_placement,'hand_motion_metres':hand_delta,'external_preemption':True,'trace':trace,'impulse_response':True}
     finally:
         fn('nm_agent_destroy',None,[P])(agent);fn('nm_world_destroy',None,[P])(world);fn('nm_build_destroy',None,[P])(build)
 
