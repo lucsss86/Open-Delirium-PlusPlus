@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Prepare the verified upstream 0.9.3 source plus the explicit hybrid overlay.
+No game program is read. Run from a checkout of lucsss86/deliorium-sandbox:
+  python ports/native093/prepare.py --output /tmp/delirium093
+The root checkout supplies its original no-game profile/map/character fixture.
+"""
+from pathlib import Path
+import argparse, hashlib, json, re, shutil, tarfile, urllib.request
+
+SHA = 'ed1daba4839da68f5d5f8c6e93ceb313d6e2b5e306540966bd0ae8acc2b7c7c6'
+URL = 'https://github.com/PVCPC/delirium-physics/releases/download/v0.9.3/src-0.9.3.tar.gz'
+
+def prepare(root, legacy, overlay):
+    old=(legacy/'kv.map').read_bytes(); new=(root/'crates/delirium-data/src/kv.map').read_bytes()
+    assert len(old)==44+1096*13 and old[:44]==new[:44], 'Legacy map identity differs'
+    previous=[old[i:i+13] for i in range(44,len(old),13)]
+    mapping=[next((j for j,r in enumerate(previous) if r==new[i:i+13]),-1) for i in range(44,len(new),13)]
+    assert len(mapping)==1107 and sum(i>=0 for i in mapping)==1096
+    for p in overlay.rglob('*'):
+        if p.is_file():
+            dst=root/p.relative_to(overlay);dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,dst)
+    d=root/'crates/delirium-data/src'
+    (d/'kv-legacy-slots.rs').write_text('const LEGACY_SLOTS: [i16;1107] = '+str(mapping)+';\n')
+    shutil.copy2(legacy/'kv.map',d/'kv-legacy.map');shutil.copy2(legacy/'kv-own.txt',d/'kv-own-legacy.txt')
+    shutil.copy2(legacy/'homer-own.json',root/'crates/delirium-sdk/src/homer-own.json')
+    kv=d/'kv.rs';s=kv.read_text();s+='\n#[cfg(feature="provisional")]\ninclude!("kv_hybrid.inc.rs");\n';kv.write_text(s)
+    p=root/'crates/delirium-data/Cargo.toml';p.write_text(p.read_text()+'\n[features]\nprovisional = []\n')
+    p=root/'crates/delirium-sdk/Cargo.toml';p.write_text(p.read_text()+'\n[features]\nhybrid = ["delirium-data/provisional"]\n')
+    p=root/'crates/delirium-sdk/src/lib.rs';s=p.read_text()+'\n#[cfg(feature="hybrid")]\nmod hybrid;\n';p.write_text(s)
+    core_slots=sorted({int(i) for f in (root/'crates/delirium/src').rglob('*.rs') for i in re.findall(r'kv!\((\d+)',f.read_text())})
+    (d/'kv-core-slots.txt').write_text(' '.join(map(str,core_slots)))
+    inventory={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'crates/delirium/src').rglob('*.rs')}
+    (root/'NATIVE093-PROVENANCE.json').write_text(json.dumps({'upstream':'v0.9.3','archive_sha256':SHA,'number_mode':'provisional','record_matches':1096,'new_records':11,'core_sources':inventory},indent=2))
+
+if __name__=='__main__':
+    ap=argparse.ArgumentParser();ap.add_argument('--output',required=True);ap.add_argument('--legacy');args=ap.parse_args()
+    here=Path(__file__).resolve().parent;repo=here.parents[1];root=Path(args.output).resolve()
+    if root.exists():raise SystemExit('Output already exists; choose a new directory')
+    archive=root.with_suffix('.tar.gz');urllib.request.urlretrieve(URL,archive)
+    assert hashlib.sha256(archive.read_bytes()).hexdigest()==SHA
+    with tarfile.open(archive) as z:z.extractall(root,filter='data')
+    legacy=Path(args.legacy) if args.legacy else root.parent/(root.name+'-legacy')
+    if not args.legacy:
+        legacy.mkdir();shutil.copy2(repo/'crates/delirium-data/src/kv.map',legacy/'kv.map')
+        shutil.copy2(repo/'crates/delirium-data/src/kv-own.txt',legacy/'kv-own.txt')
+        shutil.copy2(repo/'crates/delirium-room/src/homer-own.json',legacy/'homer-own.json')
+    prepare(root,legacy,here/'overlay');print(root)
