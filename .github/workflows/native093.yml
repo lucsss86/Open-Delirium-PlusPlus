@@ -1,7 +1,7 @@
-name: Open Delirium++ 0.9.3 SDK
+name: Native Hall of Meat injury SDK
 on:
   push:
-    branches: [main]
+    branches: [native-hom-injury]
     paths: ['SDK/build-kit/data/**', 'SDK/build-kit/ports/**']
   workflow_dispatch:
 permissions:
@@ -38,6 +38,7 @@ jobs:
           cargo test --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-data --features provisional --lib
           cargo build --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-sdk --features hybrid
           python ports/native093/test_native.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/native093-physics.json
+          python ports/native093/test_hom.py /tmp/delirium093/target/debug/libdelirium_physics.so
           python ports/native093/test_support_restore.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/support-recovery.json
           python ports/native093/tests/replay_protection.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/protection-regression.json
       - name: Android ARM64 SDK
@@ -61,7 +62,7 @@ jobs:
           sha256sum native-sdk/android/libdelirium_room.so native-sdk/linux/libdelirium_room.so > native-sdk/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: instant-contact-sdk
+          name: native-hom-sdk
           path: SDK/build-kit/native-sdk/
           if-no-files-found: error
   windows:
@@ -78,7 +79,8 @@ jobs:
           python ports/native093/prepare.py --output native093-build
           cargo build --locked --manifest-path native093-build/Cargo.toml -p delirium-sdk --features hybrid --release
           python ports/native093/test_native.py native093-build/target/release/delirium_physics.dll
+          python ports/native093/test_hom.py native093-build/target/release/delirium_physics.dll
       - uses: actions/upload-artifact@v4
         with:
-          name: instant-contact-windows-sdk
+          name: native-hom-windows-sdk
           path: SDK/build-kit/native093-build/target/release/delirium_physics.dll

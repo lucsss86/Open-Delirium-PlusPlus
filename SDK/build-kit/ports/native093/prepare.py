@@ -26,7 +26,7 @@ def prepare(root, legacy, overlay):
     kv=d/'kv.rs';s=kv.read_text();s+='\n#[cfg(feature="provisional")]\ninclude!("kv_hybrid.inc.rs");\n';kv.write_text(s)
     p=root/'crates/delirium-data/Cargo.toml';p.write_text(p.read_text()+'\n[features]\nprovisional = []\n')
     p=root/'crates/delirium-sdk/Cargo.toml';p.write_text(p.read_text()+'\n[features]\nhybrid = ["delirium-data/provisional"]\n')
-    p=root/'crates/delirium-sdk/src/lib.rs';s=p.read_text()+'\n#[cfg(feature="hybrid")]\nmod hybrid;\n';p.write_text(s)
+    p=root/'crates/delirium-sdk/src/lib.rs';s=p.read_text()+'\n#[cfg(feature="hybrid")]\nmod hybrid;\n#[cfg(feature="hybrid")]\nmod hom;\n';p.write_text(s)
     p=root/'crates/delirium/src/nm.rs';s=p.read_text()
     s=s.replace('mod locomotion_drive;','mod locomotion_drive;\nmod protection_control;\npub use protection_control::ProtectionTarget;')
     s=s.replace('pub struct Agent {','pub struct Agent {\n    protection_targets: [Option<ProtectionTarget>;2],')
