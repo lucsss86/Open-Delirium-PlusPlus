@@ -1,0 +1,60 @@
+name: Archive verified Recovery SDK
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/archive-recovery-sdk.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: archive-recovery-sdk
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the exact successful Recovery SDK
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47530322848
+          name: instant-contact-sdk
+          path: /tmp/recovery-sdk
+      - name: Download the matching Windows library
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47530322848
+          name: instant-contact-windows-sdk
+          path: /tmp/recovery-win
+      - name: Verify and materialize complete source and binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /tmp/recovery-sdk
+          echo '8cd9214108ec0de3833d098e84ed42cfcab297aaa78f6bc5318f161684f9ec1c  android/libdelirium_room.so' | sha256sum -c -
+          echo '446413a026e7df19dc1ef65ef741ba876c6220c782609c346d3b013ff4110bfc  linux/libdelirium_room.so' | sha256sum -c -
+          echo 'b198bdac27fbc29413b8430aecafc75aaaea90569096703476c5830500fae33d  /tmp/recovery-win/delirium_physics.dll' | sha256sum -c -
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p SDK/source SDK/bin/android SDK/bin/linux SDK/bin/windows SDK/validation SDK/arena-data
+          tar -xzf /tmp/recovery-sdk/full-native093-source.tar.gz -C SDK/source
+          test -f SDK/source/Cargo.toml
+          test -f SDK/source/crates/delirium-sdk/src/hybrid.rs
+          cp /tmp/recovery-sdk/android/libdelirium_room.so SDK/bin/android/
+          cp /tmp/recovery-sdk/linux/libdelirium_room.so SDK/bin/linux/
+          cp /tmp/recovery-win/delirium_physics.dll SDK/bin/windows/
+          cp /tmp/recovery-sdk/arena-data/* SDK/arena-data/
+          cp /tmp/recovery-sdk/*.json /tmp/recovery-sdk/SHA256SUMS SDK/validation/
+          test -f SDK/source/LICENSE
+          (cd SDK && sha256sum bin/android/libdelirium_room.so bin/linux/libdelirium_room.so bin/windows/delirium_physics.dll > SHA256SUMS)
+          git add -f SDK/source SDK/bin SDK/validation SDK/arena-data SDK/SHA256SUMS
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'Archive complete verified Recovery SDK source and matching three-platform libraries'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

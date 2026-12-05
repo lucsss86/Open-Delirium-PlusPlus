@@ -1,11 +1,14 @@
-name: Open Delirium++ 0.9.3
+name: Open Delirium++ 0.9.3 SDK
 on:
   push:
     branches: [main]
-    paths: ['data/**', 'ports/native093/**', 'tools/showcase/**', '.github/workflows/native093.yml']
+    paths: ['SDK/build-kit/data/**', 'SDK/build-kit/ports/**']
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: SDK/build-kit
 env:
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_DEV_OPT_LEVEL: 1
@@ -28,7 +31,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             /tmp/delirium093/target
-          key: native093-${{ runner.os }}-1.100.1-${{ hashFiles('ports/native093/**', 'data/arena/**') }}
+          key: native093-${{ runner.os }}-1.100.1-${{ hashFiles('SDK/build-kit/ports/native093/**', 'SDK/build-kit/data/arena/**') }}
           restore-keys: native093-${{ runner.os }}-1.100.1-
       - name: Compile and test native SDK
         run: |
@@ -58,8 +61,8 @@ jobs:
           sha256sum native-sdk/android/libdelirium_room.so native-sdk/linux/libdelirium_room.so > native-sdk/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: open-delirium093-sdk
-          path: native-sdk/
+          name: instant-contact-sdk
+          path: SDK/build-kit/native-sdk/
           if-no-files-found: error
   windows:
     runs-on: windows-latest
@@ -77,48 +80,5 @@ jobs:
           python ports/native093/test_native.py native093-build/target/release/delirium_physics.dll
       - uses: actions/upload-artifact@v4
         with:
-          name: open-delirium093-windows-sdk
-          path: native093-build/target/release/delirium_physics.dll
-  showcase:
-    needs: native
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-      - uses: actions/download-artifact@v4
-        with:
-          name: open-delirium093-sdk
-          path: native-sdk
-      - name: Renderer dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq blender xvfb ffmpeg libgl1-mesa-dri
-          python -m pip install pillow
-      - name: Record four 18-second native scenarios
-        run: python tools/showcase/collect.py native-sdk/linux/libdelirium_room.so --output /tmp/showcase
-      - name: Render 3D solver output
-        run: |
-          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 blender -b --factory-startup --python tools/showcase/render_scene.py -- /tmp/showcase > /tmp/showcase-render.log 2>&1
-          python tools/showcase/finish.py /tmp/showcase
-      - name: Publish refreshed media
-        run: |
-          mkdir -p docs/showcase
-          cp /tmp/showcase/*.webp /tmp/showcase/*.png /tmp/showcase/*.mp4 /tmp/showcase/*.json /tmp/showcase/*.gz docs/showcase/
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add docs/showcase
-          if ! git diff --cached --quiet; then git commit -m 'Refresh Arena-data native 3D showcases'; git push origin HEAD:main; fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: open-delirium093-showcases
-          path: |
-            /tmp/showcase/*.webp
-            /tmp/showcase/*.mp4
-            /tmp/showcase/*.json
-            /tmp/showcase/*.gz
-            /tmp/showcase-render.log
+          name: instant-contact-windows-sdk
+          path: SDK/build-kit/native093-build/target/release/delirium_physics.dll

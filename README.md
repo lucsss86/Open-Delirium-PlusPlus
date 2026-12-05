@@ -1,50 +1,40 @@
-# Open Delirium++
+# Open Delirium++ — Recovery
 
-**The actual Delirium 0.9.3 native SDK, with Arena's current hybrid data and the
-behaviour-network additions. No GTA IV executable or installation is required.**
+The actual Delirium 0.9.3 native SDK with the current GTA IV-derived idle profile, instant-contact recovery and adaptive protection network.
 
-`main` is now the only supported build path. The old 0.7.0 source tree, launcher
-scripts and build workflows have been removed from the current tree. Old commits
-remain in Git history; they are not alternative active builds.
+## Repository layout
 
-## This data-only update
+| Folder | Contents |
+| --- | --- |
+| [SDK](SDK/) | Exact Recovery build kit, with complete prepared Rust source and three-platform compiled SDK archived from the verified CI run. |
+| [Delirium-Sandbox](Delirium-Sandbox/) | Destination for the complete Godot sandbox; the import instructions explicitly identify whether the project archive has been transferred. |
+| [docs](docs/) | Native physics showcases from the preceding Arena-data build. |
+| [tools](tools/) | Showcase recording and rendering tools. |
 
-The engine and behaviour algorithms are unchanged. The inputs now come from the
-supplied **Delirium-Arena.zip**:
+The canonical current build kit is inside SDK/build-kit. Old source and prior builds remain in Git history rather than as active alternative engines.
 
-- The exact `gta1040-expanded` hybrid number profile.
-- Arena's 21-part body, joints, bounds, masses, inertia and idle/bind reference.
-- The retargeted GTA IV idle entry: 31 frames, one second, 147 values per frame.
-  The Godot installer updates the existing idle animation-bank entry. Physical
-  balance remains physical; an animation is not forced over native reactions.
+## Recovery changes
 
-The number profile has 49 text changes, but they round to the same typed engine
-values as before. The meaningful default-body/idle changes are carried in the
-character and idle data; replacing decimal strings alone would not restore them.
-[Input hashes and details](data/arena/README.md).
+- Native same-body balance handoff on the first suitable physical foot contact.
+- Upward-facing world/prop contact manifolds rather than the exclusive generic collision mask.
+- Recovery latch so native balance can choose to fall without constant restarts.
+- Persistent compact arm protection, weighted against current balance demand, with smooth release.
+- The GTA IV hybrid idle and original native reaction priority remain intact.
 
-## Builds
+[Successful Recovery build](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47530322848) · [SDK documentation](SDK/README.md) · [Sandbox import](Delirium-Sandbox/README-IMPORT.md)
 
-Open [Actions](../../actions) → **Open Delirium++ 0.9.3**. GitHub compiles and tests
-Linux, Android ARM64 and Windows SDKs. Artifacts:
+The archived native libraries match the Recovery project byte-for-byte. Native tests passed. Full in-game performance, UI and device execution are not verified by these native tests.
 
-- `open-delirium093-sdk`: Linux/Android libraries, Arena data, reports and complete
-  prepared 0.9.3 source.
-- `open-delirium093-windows-sdk`: Windows native DLL.
-- `open-delirium093-showcases`: longer 3D renders and actual solver traces.
-
-These are SDK builds, not a complete Arena APK or sandbox executable. Arena still
-needs its bridge rebuilt against the new SDK. The installer carries its supplied
-profile, body and idle entry into the host without adding the whole Arena archive.
-
-The small repository contains the current data and overlay/build kit. The
-hash-verified upstream 0.9.3 source is prepared at build time and included in the
-SDK artifact. No 0.7.0 engine is used as a build dependency.
+## Build
 
 ```sh
-python ports/native093/prepare.py --output build/native093
+python SDK/build-kit/ports/native093/prepare.py --output build/native093
 cargo build --locked --manifest-path build/native093/Cargo.toml -p delirium-sdk --features hybrid
 ```
+
+The SDK build workflow is available from Actions, and runs when the canonical build-kit source/data changes. The archive workflow imports the exact already-built SDK without rebuilding it. Previous rendered showcases are preserved; they predate this recovery update.
+
+## Previous native showcases and background
 
 ## Longer native showcases
 
@@ -99,5 +89,5 @@ this update. Device execution remains a separate check from compilation.
   and documentation rendering, not replacement physical animation.
 
 See [CREDITS.md](CREDITS.md), [LICENSE](LICENSE),
-[data provenance](data/arena/provenance.json) and
-[the native integration kit](ports/native093/README.md).
+[data provenance](SDK/build-kit/data/arena/provenance.json) and
+[the native integration kit](SDK/build-kit/ports/native093/README.md).
