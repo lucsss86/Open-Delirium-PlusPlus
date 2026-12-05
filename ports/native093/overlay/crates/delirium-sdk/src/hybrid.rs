@@ -20,6 +20,7 @@ pub(crate) struct NativeNetwork {
     enabled:bool,external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
     arms:[PlacementState;2],hazard_state:HazardState,shield:ShieldManagement,
     stable:f32,restore_supported:f32,down:f32,pose_owned:bool,
+    restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
     shield_pose:Vec<Transform>,status:[f32;12],
 }
@@ -109,14 +110,16 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     release_pose(a);
     let mut net=std::mem::take(&mut a.more.network);
     let lock=net.external_lock||a.dead||a.mode==NM_MODE_FOLLOW||a.shot.is_some()||a.blast.is_some()||a.fire.is_some()
-        ||a.grab.is_some()||a.tackle.is_some()||a.shock>0.0||a.more.pose.is_some()||a.more.script.is_some()
+        ||a.grab.is_some()||a.tackle.is_some()||a.fall.is_some()||a.shock>0.0||a.more.pose.is_some()||a.more.script.is_some()
         ||a.more.sit.is_some()||a.more.learned.is_some()||a.more.walk.is_some()||!a.more.leash.is_empty()
         ||a.agent.protection_native_task_busy();
     net.status=[0.0;12];net.status[10]=lock as u8 as f32;net.age+=dt;
     a.agent.set_protection_targets([None;2]);
     if !net.enabled||lock{
         // Do not issue stop messages or remove another owner's follows.
-        net.stable=0.0;net.restore_supported=0.0;net.down=0.0;a.more.network=net;return;
+        net.stable=0.0;net.down=0.0;net.arm_targets=[None;2];net.arm_weights=[0.0;2];
+        net.was_balancing=a.agent.balancing()&&!a.agent.fallen;
+        a.more.network=net;return;
     }
     let frames:Vec<_>=a.agent.doll.frames().collect();
     if frames.len()!=21{a.more.network=net;return}
@@ -132,16 +135,42 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     net.down=if !supported&&body&&velocity.length()<0.85&&spin<1.0{net.down+dt}else{0.0};
     net.status[0]=if supported{if net.stable>=0.2{0.0}else{1.0}}else if !feet&&!body{2.0}else if net.down>=0.35{4.0}else{3.0};
     net.status[1]=supported as u8 as f32;net.status[8]=(net.status[0]==4.0) as u8 as f32;
-    // Pickup/landing support needs a separate gate from settled idle: the limp
-    // body can be descending when its feet first touch. Confirm real contact,
-    // upright trunk and modest horizontal/spin speeds for three native frames.
-    let recovery_support=supported&&up.z>0.9&&Vec3::new(velocity.x,velocity.y,0.0).length()<0.8
-        &&velocity.z.abs()<2.0&&spin<2.0;
-    net.restore_supported=if recovery_support{net.restore_supported+dt}else{0.0};
-    if net.restore_supported>=0.05&&a.agent.fallen{
+    // Instant same-body catch: genuine native foot contact near walkable ground.
+    // Distinguish a new landing/raised stance from a DBM failure on the same
+    // support episode. Never repeatedly restart a balancer that chose to fall.
+    let pelvis=frames[0].translation;
+    let foot_ok=|k:usize| {
+        let p=frames[k].translation;
+        a.agent.doll.gone&(1u32<<k)==0 && a.agent.doll.collided(&[k])
+            && pelvis.z-p.z>0.28
+            && (pelvis-p).with_z(0.0).length()<0.78
+            && w.0.ground(p+Vec3::Z*0.12,0.35).is_some()
+    };
+    let recovery_support=(foot_ok(3)||foot_ok(6))&&up.z>0.58
+        && a.agent.doll.gone&((1u32<<1)|(1u32<<2)|(1u32<<4)|(1u32<<5)|(1u32<<12))==0
+        && velocity.with_z(0.0).length()<4.5 && velocity.z.abs()<7.5 && spin<5.0;
+    let balancing_now=a.agent.balancing()&&!a.agent.fallen;
+    if net.was_balancing&&a.agent.fallen&&recovery_support{net.restore_latched=true;}
+    // No delay on the first attempt; only hysteresis for repeated failed
+    // attempts. A substantial posture change or real loss of foot contact
+    // allows a new catch, while ordinary foot contact chatter cannot.
+    if !feet || up.z<0.42 || pelvis.z-frames[3].translation.z.min(frames[6].translation.z)<0.22{
+        net.restore_supported+=dt;
+        if up.z<0.42||net.restore_supported>=0.08{net.restore_latched=false;}
+    }else{net.restore_supported=0.0;}
+    if recovery_support&&a.agent.fallen&&!net.restore_latched {
+        net.restore_latched=true;
         a.agent.body_balance_stop();a.agent.fallen=false;
         with_tp(|tp|nm::task_balance(&mut a.agent,&a.build,&w.0,tp,"*",None,false));
     }
+    net.was_balancing=balancing_now || (a.agent.balancing()&&!a.agent.fallen);
+    // Balance gets priority continuously, not as an on/off shield switch.
+    let stepping=a.agent.balance_steps().is_some_and(|(_,n)|n!=0);
+    let lean=((0.93-up.z)/0.40).clamp(0.0,1.0);
+    let motion=(velocity.with_z(0.0).length()/3.0).clamp(0.0,1.0);
+    let turn=(spin/5.0).clamp(0.0,1.0);
+    let demand=(lean*0.72+motion*0.24+turn*0.20+if stepping{0.30}else{0.0}).clamp(0.0,1.0);
+    let budget=if a.agent.balancing(){1.0-demand}else{1.0};
     let hazard=net.hazard.filter(|_|net.age<0.25);
     let mut targets=[None;2];
     let mut shield_importance=0.0;let mut shield_direction=Vec3::ZERO;
@@ -156,7 +185,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
             chest,up,not_braceable:p[13]!=0.0},dt);
         net.status[6]=output.hazardousness;net.status[7]=output.time_to_impact;
         shield_importance=output.shield;shield_direction=output.direction;
-        if output.shield<1.0{
+        {
             for side in 0..2{
                 let (shoulder,elbow,hand)=if side==0{(14,15,16)}else{(18,19,20)};
                 let shoulder_pos=frames[shoulder].translation;
@@ -164,13 +193,37 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
                 let o=placement(&mut net.arms[side],PlacementInput{
                     target,normal,target_velocity:object_velocity,importance:p[12],shoulder:shoulder_pos,chest,forward,up,right,
                     hand:frames[hand].translation,hand_velocity:a.agent.doll.vel(hand).0,
-                    palm_normal:frames[hand].rotation*Vec3::Y,reach_base:shoulder_pos,length,max_extension:1.0,normal_drive:1.0,constrained:false});
-                net.status[2+side]=o.importance;
-                if o.importance>0.0{targets[side]=Some(nm::ProtectionTarget{position:o.position,normal:o.normal,velocity:o.velocity,importance:o.importance})}
+                    palm_normal:frames[hand].rotation*Vec3::Y,reach_base:shoulder_pos,length,max_extension:0.82,normal_drive:1.0,constrained:false});
+                // Keep compact protection even for a distant predicted impact or
+                // a full shield request without the original shield pose asset.
+                let fallback=(output.shield>0.0 || (p[11]>0.10&&o.importance<0.05))&&net.shield_pose.is_empty();
+                if fallback{
+                    let toward=(target-chest).normalize_or(forward);
+                    let flat=(toward-up*toward.dot(up)).normalize_or(forward);
+                    let side_sign=if side==0{-1.0}else{1.0};
+                    let height=(toward.dot(up)*0.22+0.10).clamp(-0.20,0.27);
+                    let guard=chest+flat*0.27+up*height+right*side_sign*0.12;
+                    let pos=shoulder_pos+(guard-shoulder_pos).clamp_length_max(length*0.78);
+                    targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,importance:p[12].max(output.shield*0.78).clamp(0.0,1.0)});
+                }else if output.shield<1.0&&o.importance>0.0{
+                    targets[side]=Some(nm::ProtectionTarget{position:o.position,normal:o.normal,velocity:o.velocity,importance:o.importance});
+                }
             }
         }
     }
-    let shield=shield_management(&mut net.shield,shield_direction,shield_importance,supported,forward,right,up,1.0,dt);
+    // Smooth each physical arm independently; give corrective stepping a
+    // quick release and let a persistent threat raise the arms again afterward.
+    for side in 0..2{
+        let desired=targets[side].map_or(0.0,|t|t.importance)*budget;
+        if let Some(t)=targets[side]{net.arm_targets[side]=Some(t);}
+        let rate=if demand>0.50&&desired<net.arm_weights[side]{18.0}else if desired>net.arm_weights[side]{13.0}else{5.0};
+        net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt).exp());
+        targets[side]=net.arm_targets[side].filter(|_|net.arm_weights[side]>0.015).map(|mut t|{t.importance=net.arm_weights[side];t});
+        net.status[2+side]=targets[side].map_or(0.0,|t|t.importance);
+        if targets[side].is_none(){net.arm_targets[side]=None;}
+    }
+    let mut shield=shield_management(&mut net.shield,shield_direction,shield_importance,supported,forward,right,up,1.0,dt);
+    shield.upper*=budget;shield.lower*=if a.agent.balancing(){0.0}else{budget};
     net.status[4]=shield.upper;net.status[5]=shield.lower;net.status[11]=shield.yaw;
     if shield.upper>0.0{
         if net.shield_pose.len()==21{
