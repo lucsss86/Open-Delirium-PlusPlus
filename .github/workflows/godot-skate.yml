@@ -1,7 +1,7 @@
-name: Godot Skate native ARM64
+name: Skate LAN native ARM64
 on:
   push:
-    branches: [godot-skate-092]
+    branches: [skate-lan-native]
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,6 +43,15 @@ jobs:
               s=s[:i+1]+'"crates/godot-skate", '+s[i+1:]
               p.write_text(s)
           PY
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: skate-lan-arm64-${{ hashFiles('Cargo.lock', 'crates/godot-skate/**') }}
+          restore-keys: |
+            skate-lan-arm64-
       - name: Compile native Session
         run: cargo build --release --target aarch64-linux-android -p godot-skate
       - name: Verify exported ABI
@@ -50,12 +59,12 @@ jobs:
           SO=target/aarch64-linux-android/release/libdelirium_skate.so
           "$NDK_BIN/llvm-readelf" -h "$SO"
           "$NDK_BIN/llvm-nm" -D --defined-only "$SO" > symbols.txt
-          for symbol in skate_open skate_poll skate_step skate_mount skate_info skate_close skate_abi; do
+          for symbol in skate_open skate_poll skate_step skate_mount skate_info skate_close skate_abi skate_net_tick; do
             grep -E " [Tt] ${symbol}$" symbols.txt
           done
           "$NDK_BIN/llvm-strip" --strip-debug "$SO"
       - uses: actions/upload-artifact@v4
         with:
-          name: Delirium-Skate-ARM64
+          name: Delirium-Skate-LAN-ARM64
           path: target/aarch64-linux-android/release/libdelirium_skate.so
           if-no-files-found: error

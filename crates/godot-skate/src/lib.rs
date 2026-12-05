@@ -5,7 +5,7 @@ use std::{ffi::{c_char, CStr}, path::PathBuf, sync::mpsc::{self, SyncSender, Rec
 const BONE_NAMES: [&str; 24] = ["HIPS","SPINE","NECK","HEAD","LEFTSHOULDER","LEFTARM","LEFTFOREARM","LEFTHAND","RIGHTSHOULDER","RIGHTARM","RIGHTFOREARM","RIGHTHAND","LEFTUPLEG","LEFTLEG","LEFTFOOT","LEFTTOEBASE","RIGHTUPLEG","RIGHTLEG","RIGHTFOOT","RIGHTTOEBASE","SPINE1","SPINE2","LEFTTOE","RIGHTTOE"];
 const PACKET: usize = 206;
 enum Job { Step(f32,Controls), Mount([f32;3],f32) }
-struct Frame { values: [f32; PACKET], state: String, trick: String }
+struct Frame { values: [f32; PACKET], state: String, trick: String, tick:u64 }
 pub struct Handle { jobs: SyncSender<Job>, result: Receiver<Result<Frame,String>>, frame: Option<Frame>, busy: bool, error: String }
 fn frame(p: Pose) -> Frame {
     let mut v = [0.;PACKET];
@@ -19,7 +19,7 @@ fn frame(p: Pose) -> Frame {
     }
     for i in 0..7 { if let Some(m)=p.board.get(i) {v[80+i*16..96+i*16].copy_from_slice(&m.to_cols_array());} }
     if let Some((at,basis,fov))=p.camera {v[192]=1.;v[193..196].copy_from_slice(&at.to_array());v[196..205].copy_from_slice(&basis.to_cols_array());v[205]=fov;}
-    Frame{values:v,state:p.state,trick:p.trick}
+    Frame{values:v,state:p.state,trick:p.trick,tick:p.tick}
 }
 fn run(root:PathBuf,tri:Vec<[[f32;3];3]>,spawn:[f32;3],yaw:f32,jobs:Receiver<Job>,out:SyncSender<Result<Frame,String>>) -> Result<(),String> {
     let to_room = |p:[f32;3]| bevy::math::Vec3::new(p[0],-p[2],p[1]) / 0.0254;
@@ -76,3 +76,26 @@ pub unsafe extern "C" fn skate_info(h:*const Handle,which:i32,out:*mut c_char,ca
 pub unsafe extern "C" fn skate_close(h:*mut Handle){if !h.is_null(){drop(unsafe{Box::from_raw(h)})}}
 #[unsafe(no_mangle)]
 pub extern "C" fn skate_abi()->i32{1}
+
+/// Monotonic native simulation tick for LAN replication, independent of render rate.
+/// No new simulation steps or changes to the original Skate physics.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn skate_net_tick(h:*const Handle)->i64 {
+    (unsafe{h.as_ref()}).and_then(|h|h.frame.as_ref()).map_or(-1,|f|f.tick.min(i64::MAX as u64) as i64)
+}
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "C" fn android_main(_app: *mut core::ffi::c_void) {}
+#[cfg(test)]
+mod lan_tests {
+    use super::*;
+    #[test]
+    fn tick_is_only_available_after_a_native_frame() {
+        let (jobs,_)=mpsc::sync_channel(1);
+        let (_,result)=mpsc::sync_channel(1);
+        let mut h=Handle{jobs,result,frame:None,busy:false,error:String::new()};
+        assert_eq!(unsafe{skate_net_tick(&h)},-1);
+        h.frame=Some(Frame{values:[0.;PACKET],state:String::new(),trick:String::new(),tick:12345});
+        assert_eq!(unsafe{skate_net_tick(&h)},12345);
+    }
+}
