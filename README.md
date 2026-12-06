@@ -1,6 +1,6 @@
 # Open Delirium++ — Native 0.9.3
 
-Native hazard/object-bracing and reusable quadruped modules are now added to the 0.9.3 no-game source. See [implementation, evidence and remaining work](docs/NATIVE-HAZARD-BRACE-ANIMALS.md). New APIs require the **hazard-brace-animals** workflow artifacts; the checked-in Recovery binaries retain their original identity.
+Native hazard/object-bracing and reusable quadruped modules are now added to the 0.9.3 no-game source. See [implementation, evidence and remaining work](docs/NATIVE-HAZARD-BRACE-ANIMALS.md). The checked-in SDK libraries now include these APIs; their exact CI source and checksums are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.
 
 The actual Delirium 0.9.3 native SDK with the current GTA IV-derived idle profile, instant-contact recovery and adaptive protection network.
 
@@ -8,7 +8,7 @@ The actual Delirium 0.9.3 native SDK with the current GTA IV-derived idle profil
 
 | Folder | Contents |
 | --- | --- |
-| [SDK](SDK/) | Current native source/build kit plus the separately identified three-platform Recovery binary archive. |
+| [SDK](SDK/) | Current native source/build kit and matching tested Android, Linux and Windows SDK libraries. |
 | [Delirium-Sandbox](Delirium-Sandbox/) | Destination for the complete Godot sandbox; the import instructions explicitly identify whether the project archive has been transferred. |
 | [docs](docs/) | Native physics showcases from the preceding Arena-data build. |
 | [tools](tools/) | Showcase recording and rendering tools. |

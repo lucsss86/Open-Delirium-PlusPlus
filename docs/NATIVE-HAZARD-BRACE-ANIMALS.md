@@ -80,4 +80,4 @@ The upstream core's own `cargo test -p delirium --lib` currently has unrelated p
 
 ## Build artifacts
 
-The new workflow produces `hazard-brace-animals-sdk` (Linux, Android, complete prepared source and reports) and `hazard-brace-animals-windows-sdk`. Existing `SDK/bin` libraries and original `SDK/validation` reports remain the separately identified Recovery archive until deliberately refreshed; use the new workflow artifacts for these new APIs.
+The new workflow produces `hazard-brace-animals-sdk` (Linux, Android, complete prepared source and reports) and `hazard-brace-animals-windows-sdk`. The matching tested libraries are published in `SDK/bin`, with build identity in `SDK/validation/current-build.json` and checksums in `SDK/SHA256SUMS`. Original Recovery reports remain in `SDK/validation/recovery/`. [Download the standalone CI artifacts](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47686313508) for the complete prepared-source archive and reports.
