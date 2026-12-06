@@ -1,0 +1,63 @@
+name: Native Skate PC x64
+on:
+  push:
+    branches: [skate-pc-native]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-cpu=x86-64"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Rust workspace
+        shell: bash
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+          cp crates/delirium-room/src/skate_rails.rs crates/godot-skate/src/
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("Cargo.toml")
+          s=p.read_text()
+          if '"crates/godot-skate"' not in s:
+              i=s.index('[',s.index('members ='))
+              p.write_text(s[:i+1]+'"crates/godot-skate", '+s[i+1:])
+          PY
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: native-skate-win64-v1-${{ hashFiles('Cargo.lock', 'crates/godot-skate/**') }}
+      - name: Compile real Rust Session
+        run: cargo build --release --target x86_64-pc-windows-msvc -p godot-skate
+      - name: Verify DLL loads and exposes matching ABI
+        shell: pwsh
+        run: |
+          @'
+          import ctypes, pathlib, struct
+          p=pathlib.Path("target/x86_64-pc-windows-msvc/release/delirium_skate.dll").resolve()
+          with p.open("rb") as f:
+              assert f.read(2)==b"MZ"
+              f.seek(60); pe=struct.unpack("<I",f.read(4))[0]; f.seek(pe)
+              assert f.read(4)==b"PE\0\0"
+              assert struct.unpack("<H",f.read(2))[0]==0x8664
+          lib=ctypes.CDLL(str(p))
+          for name in ("skate_open","skate_poll","skate_step","skate_mount","skate_info","skate_close","skate_abi","skate_net_tick"):
+              getattr(lib,name)
+          lib.skate_abi.restype=ctypes.c_int
+          assert lib.skate_abi()==1
+          print("Win64 native Skate ABI 1 / 8 exports verified")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Delirium-Skate-PC-Win64
+          path: target/x86_64-pc-windows-msvc/release/delirium_skate.dll
+          if-no-files-found: error
