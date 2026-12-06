@@ -1,4 +1,6 @@
-# Open Delirium++ — Recovery
+# Open Delirium++ — Native 0.9.3
+
+Native hazard/object-bracing and reusable quadruped modules are now added to the 0.9.3 no-game source. See [implementation, evidence and remaining work](docs/NATIVE-HAZARD-BRACE-ANIMALS.md). New APIs require the **hazard-brace-animals** workflow artifacts; the checked-in Recovery binaries retain their original identity.
 
 The actual Delirium 0.9.3 native SDK with the current GTA IV-derived idle profile, instant-contact recovery and adaptive protection network.
 
@@ -6,7 +8,7 @@ The actual Delirium 0.9.3 native SDK with the current GTA IV-derived idle profil
 
 | Folder | Contents |
 | --- | --- |
-| [SDK](SDK/) | Exact Recovery build kit, with complete prepared Rust source and three-platform compiled SDK archived from the verified CI run. |
+| [SDK](SDK/) | Current native source/build kit plus the separately identified three-platform Recovery binary archive. |
 | [Delirium-Sandbox](Delirium-Sandbox/) | Destination for the complete Godot sandbox; the import instructions explicitly identify whether the project archive has been transferred. |
 | [docs](docs/) | Native physics showcases from the preceding Arena-data build. |
 | [tools](tools/) | Showcase recording and rendering tools. |
@@ -91,3 +93,4 @@ this update. Device execution remains a separate check from compilation.
 See [CREDITS.md](CREDITS.md), [LICENSE](LICENSE),
 [data provenance](SDK/build-kit/data/arena/provenance.json) and
 [the native integration kit](SDK/build-kit/ports/native093/README.md).
+

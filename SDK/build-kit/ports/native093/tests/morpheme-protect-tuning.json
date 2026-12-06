@@ -1,0 +1,76 @@
+{
+  "source": "EuphoriaRuntime.zip/Authoring/Network_EuphoriaAndAnimation_v09_Tuned.mcn",
+  "sha256": "5223160340c05d03548a357bb67d43414ea202d3e4b63b6c71bcbaea9ad8ca45",
+  "node": "Protect1",
+  "values": {
+    "HeadLookWeight": [
+      1.0
+    ],
+    "HeadAvoidWeight": [
+      1.0
+    ],
+    "HeadDodgeWeight": [
+      1.0
+    ],
+    "BraceWeight": [
+      1.0
+    ],
+    "ArmsPlacementWeight": [
+      1.0
+    ],
+    "ArmsSwingWeight": [
+      1.0
+    ],
+    "LegsSwingWeight": [
+      1.0
+    ],
+    "HazardLookTime": [
+      0.5
+    ],
+    "HazardLevelThreshold": [
+      0.75
+    ],
+    "ObjectTrackingRadius": [
+      1.0
+    ],
+    "SensitivityToCloseMovements": [
+      0.5
+    ],
+    "CrouchDownAmount": [
+      0.25
+    ],
+    "CrouchPitchAmount": [
+      0.75
+    ],
+    "SwivelAmount": [
+      0.300000012
+    ],
+    "MaxArmExtensionScale": [
+      1.0
+    ],
+    "SupportIgnoreRadius": [
+      0.5
+    ]
+  },
+  "applied": [
+    "BraceWeight",
+    "ArmsPlacementWeight",
+    "HazardLevelThreshold",
+    "ObjectTrackingRadius",
+    "SensitivityToCloseMovements",
+    "SupportIgnoreRadius",
+    "MaxArmExtensionScale"
+  ],
+  "not_yet_applied": [
+    "HeadLookWeight",
+    "HeadAvoidWeight",
+    "HeadDodgeWeight",
+    "ArmsSwingWeight",
+    "LegsSwingWeight",
+    "CrouchDownAmount",
+    "CrouchPitchAmount",
+    "SwivelAmount",
+    "HazardLookTime"
+  ],
+  "note": "Supplied tuned network; not independently established as a stock unmodified NaturalMotion network. Unsupported values are retained as provenance, not claimed as implemented."
+}

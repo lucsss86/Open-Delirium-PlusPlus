@@ -2,6 +2,8 @@
 use crate::*;
 mod protection;
 use protection::*;
+use delirium::hazard as hz;
+mod animals;
 #[unsafe(no_mangle)] pub extern "C" fn nm_core_version()->i32{903}
 #[unsafe(no_mangle)] pub extern "C" fn nm_number_schema()->i32{1107}
 #[unsafe(no_mangle)] pub extern "C" fn nm_numbers_are_provisional()->i32{delirium_data::kv::own() as i32}
@@ -17,7 +19,7 @@ use protection::*;
 
 #[derive(Default)]
 pub(crate) struct NativeNetwork {
-    enabled:bool,external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
+    sensor:NativeSensors,enabled:bool,auto_hazard:bool,brace_enabled:bool,brace_doing:[bool;2],hazard_status:[f32;8],external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
     arms:[PlacementState;2],hazard_state:HazardState,shield:ShieldManagement,
     stable:f32,restore_supported:f32,down:f32,pose_owned:bool,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
@@ -68,6 +70,25 @@ pub unsafe extern "C" fn nm_agent_network_hazard(a:*mut NmAgent,id:i32,packet:*c
     p[9]/=a.u.mass();p[10]/=a.u.time();
     a.more.network.hazard=Some((id,p));a.more.network.age=0.0;0
 }
+/// Select native perception and object bracing. Existing manual hazard packets
+/// remain available when this behaviour is disabled. Disabling does not stop
+/// balancing or other network layers. No automatic dodge is enabled.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_hazard_awareness(a:*mut NmAgent,on:i32,object_bracing:i32)->i32{
+    if on!=0{let code=unsafe{nm_agent_network_enable(a,1)};if code!=0{return code}}
+    let a=agent!(a);a.more.network.auto_hazard=on!=0;
+    a.more.network.brace_enabled=object_bracing!=0;a.more.network.brace_doing=[false;2];
+    a.more.network.hazard_status=[0.0;8];a.more.network.sensor=NativeSensors::default();a.agent.set_protection_targets([None;2]);0
+}
+/// Native diagnostics: enabled, selected shape ID, impact time, urgency,
+/// multiple unbraceable impacts, left/right phase (0 off,1 intercept,2 cushion),
+/// hazard-free time. No GTA/RDR2 binary is consulted.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_hazard_status(a:*const NmAgent,out:*mut f32,len:i32)->i32{
+    let a=agent_ref!(a);if out.is_null()||len<8{return fail(NM_E_ARG,"hazard status requires 8 floats")}
+    unsafe{std::ptr::copy_nonoverlapping(a.more.network.hazard_status.as_ptr(),out,8)};8
+}
+
 /// Optional explicit shield pose, in the native 21-part transform format.
 /// It must come from the intended pose asset or be deliberately authored by
 /// the caller. The SDK never fabricates a Morpheme ShieldPose from NMBrace.
@@ -117,6 +138,8 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     a.agent.set_protection_targets([None;2]);
     if !net.enabled||lock{
         // Do not issue stop messages or remove another owner's follows.
+        net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
+        net.sensor=NativeSensors::default();
         net.stable=0.0;net.down=0.0;net.arm_targets=[None;2];net.arm_weights=[0.0;2];
         net.was_balancing=a.agent.balancing()&&!a.agent.fallen;
         a.more.network=net;return;
@@ -170,18 +193,24 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     let turn=(spin/5.0).clamp(0.0,1.0);
     let demand=(lean*0.72+motion*0.24+turn*0.20+if stepping{0.30}else{0.0}).clamp(0.0,1.0);
     let budget=if a.agent.balancing(){1.0-demand}else{1.0};
-    let hazard=net.hazard.filter(|_|net.age<0.25);
+    net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
+    let chest=(frames[14].translation+frames[18].translation)*0.5;
+    let auto=if net.auto_hazard {sense_hazard(a,w,&frames,chest,velocity,feet,&mut net.sensor,dt)}else{None};
+    let hazard=auto.or_else(||net.hazard.filter(|_|net.age<0.25));
     let mut targets=[None;2];
     let mut shield_importance=0.0;let mut shield_direction=Vec3::ZERO;
     if let Some((id,p))=hazard{
         let target=Vec3::from_slice(&p[0..3]);let normal=Vec3::from_slice(&p[3..6]).normalize_or(-forward);
         let object_velocity=Vec3::from_slice(&p[6..9]);
         let chest=(frames[14].translation+frames[18].translation)*0.5;
+        let previous_free=net.hazard_state.free_time;
         let output=hazard_response(&mut net.hazard_state,HazardInput{
             id,impact:target,centre:target,velocity:object_velocity,point_velocity:object_velocity,
             protect_velocity:velocity,body_velocity:velocity,normal,mass:p[9],body_mass:a.agent.doll.mass(),
             time:p[10],danger:p[11],impact_speed:(object_velocity-velocity).length(),angular_speed:spin,
             chest,up,not_braceable:p[13]!=0.0},dt);
+        if net.auto_hazard{net.hazard_state.free_time=if output.hazardousness>0.75{0.0}else{previous_free+dt};}
+        net.hazard_status[1]=id as f32;net.hazard_status[2]=p[10];net.hazard_status[3]=p[11];net.hazard_status[4]=p[13];
         net.status[6]=output.hazardousness;net.status[7]=output.time_to_impact;
         shield_importance=output.shield;shield_direction=output.direction;
         {
@@ -189,10 +218,30 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
                 let (shoulder,elbow,hand)=if side==0{(14,15,16)}else{(18,19,20)};
                 let shoulder_pos=frames[shoulder].translation;
                 let length=shoulder_pos.distance(frames[elbow].translation)+frames[elbow].translation.distance(frames[hand].translation);
+                // Connected original ArmBrace geometry adjustment, intercept and
+                // contact-cushion request. Delirium retains root/balance ownership.
+                if net.auto_hazard&&net.brace_enabled&&p[11]>0.0&&output.shield<1.0 && !a.agent.doll.hazard_contact(12,id) && !a.agent.doll.grips.iter().any(|g|g.0==hand) {
+                    if let Some(place)=hz::arm_place(&mut net.brace_doing[side],target,normal,shoulder_pos,chest,a.agent.doll.com().0,right,chest,up,forward){
+                        let obstacle=w.1.iter().find(|o|o.id==id);
+                        let point=obstacle.map_or(place,|o|hz::nearest_on_box(o,place));
+                        let hand_pos=frames[hand].translation;
+                        let contact=a.agent.doll.hazard_contact(hand,id);
+                        let mass=[shoulder,elbow,hand].into_iter().map(|k|a.agent.doll.part_mass(k)).sum::<f32>()*0.5;
+                        let mut dynamic=hz::BraceDynamic::new(a.agent.doll.mass()*0.5,mass.max(0.001),p[9].max(0.001),
+                            chest,hand_pos,point,velocity,a.agent.doll.vel(hand).0,object_velocity,length);
+                        dynamic.max_reach=length;
+                        if let Some(control)=hz::brace_control(dynamic,chest,velocity,hand_pos,point,object_velocity,shoulder_pos,p[11],contact,1.0){
+                            net.hazard_status[5+side]=if control.cushion{2.0}else{1.0};
+                            targets[side]=Some(nm::ProtectionTarget{position:control.position,normal,velocity:control.velocity,
+                                importance:control.importance,stiffness:control.stiffness,damping_ratio:control.damping_ratio});
+                            continue;
+                        }
+                    }
+                }
                 let o=placement(&mut net.arms[side],PlacementInput{
                     target,normal,target_velocity:object_velocity,importance:p[12],shoulder:shoulder_pos,chest,forward,up,right,
                     hand:frames[hand].translation,hand_velocity:a.agent.doll.vel(hand).0,
-                    palm_normal:frames[hand].rotation*Vec3::Y,reach_base:shoulder_pos,length,max_extension:0.82,normal_drive:1.0,constrained:false});
+                    palm_normal:frames[hand].rotation*Vec3::Y,reach_base:shoulder_pos,length,max_extension:if net.auto_hazard{1.0}else{0.82},normal_drive:1.0,constrained:false});
                 // Keep compact protection even for a distant predicted impact or
                 // a full shield request without the original shield pose asset.
                 let fallback=(output.shield>0.0 || (p[11]>0.10&&o.importance<0.05))&&net.shield_pose.is_empty();
@@ -203,9 +252,9 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
                     let height=(toward.dot(up)*0.22+0.10).clamp(-0.20,0.27);
                     let guard=chest+flat*0.27+up*height+right*side_sign*0.12;
                     let pos=shoulder_pos+(guard-shoulder_pos).clamp_length_max(length*0.78);
-                    targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,importance:p[12].max(output.shield*0.78).clamp(0.0,1.0)});
+                    targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,importance:p[12].max(output.shield*0.78).clamp(0.0,1.0),stiffness:0.0,damping_ratio:1.0});
                 }else if output.shield<1.0&&o.importance>0.0{
-                    targets[side]=Some(nm::ProtectionTarget{position:o.position,normal:o.normal,velocity:o.velocity,importance:o.importance});
+                    targets[side]=Some(nm::ProtectionTarget{position:o.position,normal:o.normal,velocity:o.velocity,importance:o.importance,stiffness:0.0,damping_ratio:1.0});
                 }
             }
         }
@@ -237,7 +286,22 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
             net.pose_written=a.agent.incoming.clone();net.pose_owned=true;
         }else{net.status[9]=1.0} // Explicit unmet pose input, never a brace substitute.
     }
+    if hazard.is_none(){net.hazard_state.free_time+=dt;}
+    net.hazard_status[7]=net.hazard_state.free_time;
     a.agent.set_protection_targets(targets);a.more.network=net;
+}
+
+/// BraceDynamic diagnostic: masses[3], length, base/hand/hazard positions[9],
+/// velocities[9], brace direction[3], intercept velocity[3]. Five outputs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_protection_brace_math(input:*const f32,len:i32,out:*mut f32,capacity:i32)->i32{
+    if input.is_null()||out.is_null()||len!=28||capacity<5{return fail(NM_E_ARG,"brace math: 28 in / 5 out")}
+    let p=unsafe{std::slice::from_raw_parts(input,28)};
+    if !p.iter().all(|f|f.is_finite())||p[..4].iter().any(|&f|f<=0.0){return fail(NM_E_ARG,"invalid brace inputs")}
+    let v=|i|Vec3::from_slice(&p[i..i+3]);
+    let d=hz::BraceDynamic::new(p[0],p[1],p[2],v(4),v(7),v(10),v(13),v(16),v(19),p[3]);
+    let values=[d.distance_scale(),d.stiffness_scale(),d.control_mass(),d.impact_mass(),d.intercept_time(v(22),v(25))];
+    unsafe{std::ptr::copy_nonoverlapping(values.as_ptr(),out,5)};5
 }
 
 /// Diagnostic math entrypoint used by original-source differential tests.
@@ -261,4 +325,57 @@ pub unsafe extern "C" fn nm_protection_head_math(input:*const f32,len:i32,out:*m
     let v=|i|Vec3::from_slice(&p[i..i+3]);let mut s=HeadAvoid{importance:p[12]};
     let (shift,importance)=head_avoid(&mut s,v(0),v(3),v(6),p[9],p[10],p[11]);
     let values=[shift.x,shift.y,shift.z,importance];unsafe{std::ptr::copy_nonoverlapping(values.as_ptr(),out,4)};4
+}
+
+// Native world bridge. Original ImpactPredictor uses PhysX environment patches;
+// this adapter uses Delirium triangle sweeps and known oriented obstacle boxes.
+// Constant linear velocity only; no claim of full patch/acceleration parity.
+#[derive(Default)]
+struct NativeSensors{chest_velocity:Option<Vec3>,object_velocity:std::collections::HashMap<i32,Vec3>}
+fn sense_hazard(a:&NmAgent,w:&NmWorld,frames:&[Transform],chest:Vec3,velocity:Vec3,supported:bool,sensor:&mut NativeSensors,dt:f32)->Option<(i32,[f32;14])>{
+    let chest_acc=sensor.chest_velocity.map_or(Vec3::ZERO,|v|(velocity-v)/dt.max(1e-6));
+    sensor.chest_velocity=Some(velocity);
+    let mut accelerations=std::collections::HashMap::new();
+    for o in &w.1{let acc=sensor.object_velocity.get(&o.id).map_or(Vec3::ZERO,|v|(o.vel-*v)/dt.max(1e-6));accelerations.insert(o.id,acc);}
+    sensor.object_velocity=w.1.iter().map(|o|(o.id,o.vel)).collect();
+    let settings=hz::Settings::default();
+    let support=supported.then_some((frames[3].translation+frames[6].translation)*0.5);
+    let mut best:Option<hz::Impact>=None;let mut impacts=Vec::new();
+    for radius in [settings.probe_radius*0.5,settings.probe_radius]{
+        for o in &w.1{
+            if let Some(hit)=hz::box_impact(o,chest,velocity,radius,settings.prediction_time){
+                let h=hz::rank(hit,velocity,a.agent.doll.mass(),support,1.0,settings);
+                if radius==settings.probe_radius*0.5{impacts.push(h)}
+                if h.urgency>0.0&&best.is_none_or(|b|h.score>=b.score){best=Some(h)}
+            }
+        }
+        let speed=velocity.length();
+        if speed>1e-6{
+            let end=chest+velocity*settings.prediction_time;
+            let tris=w.0.tris_near(chest.min(end)-Vec3::splat(2.0),chest.max(end)+Vec3::splat(2.0));
+            let triangles:Vec<_>=tris.iter().map(|t|t.0).collect();
+            if let Some((distance,normal))=delirium::collision::sphere_sweep(&triangles,chest,velocity/speed,radius,speed*settings.prediction_time){
+                let time=distance/speed;
+                let h=hz::rank(hz::Impact{id:i32::MIN,position:chest+velocity*time-normal*radius,normal,velocity:Vec3::ZERO,
+                    mass:1e10,time,speed:velocity.dot(-normal).max(0.0),urgency:0.0,score:0.0},velocity,a.agent.doll.mass(),support,1.0,settings);
+                if h.urgency>0.0&&best.is_none_or(|b|h.score>=b.score){best=Some(h)}
+            }
+        }
+        if best.is_some_and(|b|b.normal.dot(b.velocity.normalize_or_zero())< -0.2){break}
+    }
+    if let Some(h)=best{
+        return Some((h.id,[h.position.x,h.position.y,h.position.z,h.normal.x,h.normal.y,h.normal.z,
+            h.velocity.x,h.velocity.y,h.velocity.z,h.mass,h.time,h.urgency,1.0,hz::not_braceable(&impacts,a.agent.doll.mass()) as u8 as f32]));
+    }
+    // Original acceleration-driven possibleFutureHazard selection. The bridge
+    // estimates acceleration from consecutive native velocities (not PhysX's
+    // original smoothed environment-patch acceleration).
+    w.1.iter().filter_map(|o|{
+        let point=hz::nearest_on_box(o,chest);
+        let (score,importance)=hz::passive_score(point,chest,accelerations[&o.id],chest_acc,
+            if supported{Vec3::Z}else{Vec3::ZERO},1.0,0.5,true)?;
+        let normal=(chest-point).normalize_or_zero();let v=o.vel+o.spin.cross(point-o.com);
+        Some((score,(o.id,[point.x,point.y,point.z,normal.x,normal.y,normal.z,v.x,v.y,v.z,
+            if o.inv_mass>0.0{1.0/o.inv_mass}else{1e10},1.0,0.0,importance,0.0])))
+    }).max_by(|a,b|a.0.total_cmp(&b.0)).map(|(_,h)|h)
 }

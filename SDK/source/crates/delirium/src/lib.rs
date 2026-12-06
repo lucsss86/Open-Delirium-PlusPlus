@@ -140,3 +140,6 @@ pub mod ragstart;
 pub mod sphere;
 pub mod msg;
 pub use delirium_data::estimate;
+
+pub mod hazard;
+pub mod animals;

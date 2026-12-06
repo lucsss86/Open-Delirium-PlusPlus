@@ -2,7 +2,7 @@
 //! muscular system. This is an integration adapter, not Morpheme's limb solver.
 use super::*;
 #[derive(Clone,Copy,Debug)]
-pub struct ProtectionTarget { pub position:Vec3,pub normal:Vec3,pub velocity:Vec3,pub importance:f32 }
+pub struct ProtectionTarget { pub position:Vec3,pub normal:Vec3,pub velocity:Vec3,pub importance:f32,pub stiffness:f32,pub damping_ratio:f32 }
 impl Agent {
     pub fn set_protection_targets(&mut self,targets:[Option<ProtectionTarget>;2]){self.protection_targets=targets;}
     pub fn protection_native_task_busy(&self)->bool{
@@ -26,6 +26,11 @@ impl Agent {
             crate::nmshot::Shot::wrist(&mut ctx,l,t.position,t.normal,sign);
             for (&j,before) in l.e.iter().zip(old){
                 for k in 0..3{ch.eff[j].desired[k]=before[k]+(ch.eff[j].desired[k]-before[k])*t.importance;}
+                if t.stiffness>0.0 {
+                    let strength=t.stiffness*t.stiffness;
+                    ch.eff[j].strength+=(strength-ch.eff[j].strength)*t.importance;
+                    ch.eff[j].damping+=(2.0*t.stiffness*t.damping_ratio-ch.eff[j].damping)*t.importance;
+                }
                 ch.eff[j].oppose_gravity=t.importance;
             }
         }

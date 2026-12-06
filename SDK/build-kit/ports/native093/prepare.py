@@ -53,19 +53,19 @@ def prepare(root, legacy, overlay):
 
 '''+marker)
     p.write_text(s)
-    p=root/'crates/delirium-sdk/src/hybrid.rs';s=p.read_text()
-    marker='let feet=a.agent.doll.collided(&[3,6]);'
+    # Current hybrid overlay already contains Recovery's manifold calls.
+    p=root/'crates/delirium/src/lib.rs';p.write_text(p.read_text()+'\npub mod hazard;\npub mod animals;\n')
+    p=root/'crates/delirium/src/ragdoll.rs';s=p.read_text()
+    marker='    pub fn recovery_foot_contact(&self, k: usize, position: Vec3) -> bool {'
     assert s.count(marker)==1
-    s=s.replace(marker,'let feet=[3usize,6].into_iter().any(|k|a.agent.doll.recovery_foot_contact(k,frames[k].translation));')
-    marker='''a.agent.doll.gone&(1u32<<k)==0 && a.agent.doll.collided(&[k])
-            && pelvis.z-p.z>0.28
-            && (pelvis-p).with_z(0.0).length()<0.78
-            && w.0.ground(p+Vec3::Z*0.12,0.35).is_some()'''
-    assert s.count(marker)==1
-    s=s.replace(marker,'''a.agent.doll.recovery_foot_contact(k,p)
-            && pelvis.z-p.z>0.28
-            && (pelvis-p).with_z(0.0).length()<0.78''')
-    p.write_text(s)
+    s=s.replace(marker,'''    /// Actual solver manifold for a specific obstacle; world triangles use MIN.
+    pub fn hazard_contact(&self,k:usize,id:i32)->bool {
+        if k>=self.held.len()||self.gone&(1u32<<k)!=0{return false}
+        if id==i32::MIN{return self.held[k].iter().any(|h|h.gap<=0.035)}
+        self.held_car.iter().any(|h|h.0==k&&h.1==id&&h.3.iter().any(|r|r.gap<=0.035))
+    }
+
+'''+marker);p.write_text(s)
     core_slots=sorted({int(i) for f in (root/'crates/delirium/src').rglob('*.rs') for i in re.findall(r'kv!\((\d+)',f.read_text())})
     (d/'kv-core-slots.txt').write_text(' '.join(map(str,core_slots)))
     inventory={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'crates/delirium/src').rglob('*.rs')}
@@ -85,3 +85,4 @@ if __name__=='__main__':
         shutil.copy2(repo/'data/arena/numbers-1096.txt',legacy/'kv-own.txt')
         shutil.copy2(repo/'data/arena/character.json',legacy/'homer-own.json')
     prepare(root,legacy,here/'overlay');print(root)
+

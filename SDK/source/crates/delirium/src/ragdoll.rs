@@ -2501,6 +2501,13 @@ impl Ragdoll {
         }
     }
 
+    /// Actual solver manifold for a specific obstacle; world triangles use MIN.
+    pub fn hazard_contact(&self,k:usize,id:i32)->bool {
+        if k>=self.held.len()||self.gone&(1u32<<k)!=0{return false}
+        if id==i32::MIN{return self.held[k].iter().any(|h|h.gap<=0.035)}
+        self.held_car.iter().any(|h|h.0==k&&h.1==id&&h.3.iter().any(|r|r.gap<=0.035))
+    }
+
     pub fn recovery_foot_contact(&self, k: usize, position: Vec3) -> bool {
         if k>=self.held.len() || self.gone&(1u32<<k)!=0{return false}
         let support=|r:&Held|r.n.z>0.40 && r.gap<=0.035 && position.distance_squared(r.world)<0.16;
