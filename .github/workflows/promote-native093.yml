@@ -1,28 +1,37 @@
 name: Publish tested native SDK libraries
 on:
-  workflow_run:
-    workflows: ['Open Delirium++ 0.9.3 SDK']
-    types: [completed]
+  push:
+    branches: [main]
+    paths: ['.github/workflows/promote-native093.yml']
+  workflow_dispatch:
 permissions:
   actions: read
   contents: write
 jobs:
   publish:
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      SDK_RUN: ${{ github.event.workflow_run.id }}
-      SDK_COMMIT: ${{ github.event.workflow_run.head_sha }}
+      SDK_RUN: "47686313508"
+      SDK_COMMIT: f59a88f9224cfd78a01886e7d46db17f59009b41
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
+      - name: Verify selected CI run passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SDK_RUN" > "$RUNNER_TEMP/sdk-run.json"
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          r=json.loads((Path(os.environ['RUNNER_TEMP'])/'sdk-run.json').read_text())
+          assert r['conclusion']=='success' and r['head_sha']==os.environ['SDK_COMMIT']
+          assert r['head_branch']=='main' and r['event']=='push'
+          assert r['repository']['full_name']==os.environ['GITHUB_REPOSITORY']
+          PY
       - name: Verify tested source still matches main
         run: |
           git diff --exit-code "$SDK_COMMIT" HEAD -- SDK/source SDK/build-kit
@@ -30,13 +39,13 @@ jobs:
         with:
           name: hazard-brace-animals-sdk
           path: native-sdk
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: 47686313508
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: hazard-brace-animals-windows-sdk
           path: windows-sdk
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: 47686313508
           github-token: ${{ github.token }}
       - name: Verify and publish the exact tested libraries
         run: |
