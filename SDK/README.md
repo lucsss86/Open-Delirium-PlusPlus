@@ -1,5 +1,7 @@
 # Open Delirium++ SDK — 0.9.3 no-game
 
+[BodyTurn integration](../docs/BodyTurn.md): procedural heading control with native balance and optional upper-body turning. BodyTurn's new APIs require the BodyTurn build; the previous published binary identity remains recorded until that build is promoted.
+
 PSAnimateStable source and its integration guide are now included. [API and balance policies](../docs/PSAnimateStable.md). The checked-in libraries include PSAnimateStable.
 
 `source/` and `build-kit/` now include native hazard/object bracing and render-independent animal controllers. See [implementation and validation](../docs/NATIVE-HAZARD-BRACE-ANIMALS.md) and `source/crates/delirium-sdk/include/open_delirium_behaviours.h` for the added API.

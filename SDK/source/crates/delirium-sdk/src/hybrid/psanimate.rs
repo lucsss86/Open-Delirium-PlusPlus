@@ -6,6 +6,7 @@ pub(super) fn gate(a:&mut NmAgent){
     let reaction=a.shot.is_some()||a.blast.is_some()||a.fire.is_some()||a.grab.is_some()||a.tackle.is_some()
         ||a.fall.is_some()||a.shock>0.0||a.more.script.is_some()||a.more.sit.is_some();
     a.agent.psanimate_host_state(hard,reaction);
+    a.agent.bodyturn_host_lock(hard||reaction);
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_agent_psanimate_configure(a:*mut NmAgent,mode:i32,params:*const f32,len:i32)->i32{

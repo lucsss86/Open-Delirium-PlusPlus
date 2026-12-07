@@ -2871,7 +2871,7 @@ impl Ragdoll {
         self.wake();
     }
 
-    fn wake(&mut self) {
+    pub(crate) fn wake(&mut self) {
         (self.mode, self.asleep) = (1, false);
     }
 
@@ -5802,5 +5802,4 @@ fn par_each_keeps_a_replay_on_its_thread() {
     GAME_ORDER.with(|g| *g.borrow_mut() = None);
     assert!(items.iter().all(|t| *t == Some(me)));
 }
-
 

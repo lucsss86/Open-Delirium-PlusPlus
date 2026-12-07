@@ -36,13 +36,14 @@ jobs:
       - name: Compile and test native SDK
         run: |
           cargo test --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-data --features provisional --lib
-          cargo test --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-sdk --features hybrid --test hazard --test psanimate
+          cargo test --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-sdk --features hybrid --test hazard --test psanimate --test bodyturn
           cargo build --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-sdk --features hybrid
           python ports/native093/test_native.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/native093-physics.json
           python ports/native093/test_support_restore.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/support-recovery.json
           python ports/native093/tests/replay_protection.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/protection-regression.json
           python ports/native093/test_hazard_animals.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/hazard-animals.json
           python ports/native093/test_psanimate.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/psanimate-stable.json
+          python ports/native093/test_bodyturn.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/bodyturn.json
       - name: Android ARM64 SDK
         shell: bash
         run: |
@@ -59,12 +60,12 @@ jobs:
           "$TOOLCHAIN/llvm-strip" --strip-debug native-sdk/android/libdelirium_room.so
           cp /tmp/delirium093/target/debug/libdelirium_physics.so native-sdk/linux/libdelirium_room.so
           cp data/arena/* native-sdk/arena-data/
-          cp /tmp/delirium093/NATIVE093-PROVENANCE.json /tmp/native093-physics.json /tmp/support-recovery.json /tmp/protection-regression.json /tmp/hazard-animals.json /tmp/psanimate-stable.json native-sdk/
+          cp /tmp/delirium093/NATIVE093-PROVENANCE.json /tmp/native093-physics.json /tmp/support-recovery.json /tmp/protection-regression.json /tmp/hazard-animals.json /tmp/psanimate-stable.json /tmp/bodyturn.json native-sdk/
           tar --exclude='./target' -czf native-sdk/full-native093-source.tar.gz -C /tmp/delirium093 .
           sha256sum native-sdk/android/libdelirium_room.so native-sdk/linux/libdelirium_room.so > native-sdk/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: psanimate-stable-sdk
+          name: bodyturn-sdk
           path: SDK/build-kit/native-sdk/
           if-no-files-found: error
   windows:
@@ -83,8 +84,9 @@ jobs:
           python ports/native093/test_native.py native093-build/target/release/delirium_physics.dll
           python ports/native093/test_hazard_animals.py native093-build/target/release/delirium_physics.dll
           python ports/native093/test_psanimate.py native093-build/target/release/delirium_physics.dll
+          python ports/native093/test_bodyturn.py native093-build/target/release/delirium_physics.dll
       - uses: actions/upload-artifact@v4
         with:
-          name: psanimate-stable-windows-sdk
+          name: bodyturn-windows-sdk
           path: SDK/build-kit/native093-build/target/release/delirium_physics.dll
 

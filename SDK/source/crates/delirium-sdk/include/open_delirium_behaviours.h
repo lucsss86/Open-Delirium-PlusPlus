@@ -43,6 +43,20 @@ NM_API int32_t nm_agent_psanimate_override_reactions(NmAgent*, int32_t on);
 /* enabled, mode, balancing, driven joints, max weight, demand, age, reason bits */
 NM_API int32_t nm_agent_psanimate_status(const NmAgent*, float* out, int32_t length);
 NM_API int32_t nm_agent_psanimate_effective_weights(const NmAgent*, float* out, int32_t joint_capacity);
+
+/* Authored balance-aware procedural turning. Z-up; heading zero is +Y. */
+#define NM_BODYTURN_WHOLE 0
+#define NM_BODYTURN_UPPER 1
+/* NULL/0 defaults {.6,1.2,1,.5,12,1.5,.5}:
+ * requested rad/s, rad/s2, importance, upper limit, stiffness, damping, timeout.
+ * Standard-character units. Timeout 0 keeps the target until stopped. */
+NM_API int32_t nm_agent_bodyturn_configure(NmAgent*, int32_t mode, const float* config, int32_t length);
+NM_API int32_t nm_agent_bodyturn_direction(NmAgent*, const float* world_direction);
+NM_API int32_t nm_agent_bodyturn_velocity(NmAgent*, const float* desired_velocity);
+NM_API int32_t nm_agent_bodyturn_stop(NmAgent*);
+NM_API int32_t nm_agent_bodyturn_lock(NmAgent*, int32_t locked);
+/* enabled, target yaw, pelvis yaw, pelvis error, requested rate, weight, balance, reason */
+NM_API int32_t nm_agent_bodyturn_status(const NmAgent*, float* out, int32_t length);
 #ifdef __cplusplus
 }
 #endif

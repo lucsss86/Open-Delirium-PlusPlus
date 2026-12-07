@@ -81,6 +81,7 @@ impl Agent {
             +(spin/5.0).clamp(0.0,1.0)*0.2+if stepping{0.5}else{0.0}).clamp(0.0,1.0);
         let legs=crate::nmrs::Character::mask("lb");let spine=crate::nmrs::Character::mask("us");
         let arms=[crate::nmrs::Character::mask("ul"),crate::nmrs::Character::mask("ur")];
+        let turn_owns_spine=self.bodyturn_owns_spine();
         let s=&mut self.psanimate;s.age=(s.age+dt).min(1e6);s.effective.resize(n,0.0);s.weights.resize(n,1.0);
         let stale=s.config.timeout>0.0&&s.age>s.config.timeout;let locked=s.external_lock||s.host_lock;
         let reacting=(native_reaction||s.host_reaction)&&!s.override_reactions;
@@ -94,7 +95,7 @@ impl Agent {
             let joint=&ch.joints[i];if s.effective[i]==0.0{s.smoothed[i]=if s.additive{[0.0;3]}else{ch.eff[i].desired};}
             let gone=self.doll.gone&((1<<joint.child)|(1<<joint.parent))!=0;
             let constrained=self.doll.part_constrained(joint.child)||(0..2).any(|side|arms[side].contains(&i)&&self.doll.part_constrained(if side==0{16}else{20}));
-            let protected=(0..2).any(|side|arms[side].contains(&i)&&self.protection_targets[side].is_some_and(|t|t.importance>0.015));
+            let protected=turn_owns_spine&&spine.contains(&i)||(0..2).any(|side|arms[side].contains(&i)&&self.protection_targets[side].is_some_and(|t|t.importance>0.015));
             let mut budget=1.0;
             if balancing{let reserved=legs.contains(&i)||spine.contains(&i);budget=match s.config.mode{
                 PsBalanceMode::Adaptive=>if reserved{0.0}else{(1.0-demand).powi(2)},

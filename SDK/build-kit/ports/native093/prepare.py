@@ -87,6 +87,25 @@ def prepare(root, legacy, overlay):
 
 '''+marker);p.write_text(s)
 
+
+    # BodyTurn is authored; keep the existing balancer/task initialization intact.
+    p=root/'crates/delirium/src/nm.rs';s=p.read_text()
+    s=s.replace('mod psanimate_control;','mod psanimate_control;\nmod bodyturn_control;\npub use bodyturn_control::{BodyTurnConfig,bodyturn_wrap};')
+    s=s.replace('    psanimate: psanimate_control::PsAnimateStable,','    bodyturn: bodyturn_control::BodyTurn,\n    psanimate: psanimate_control::PsAnimateStable,')
+    s=s.replace('let mut a = Agent { psanimate:','let mut a = Agent { bodyturn: Default::default(), psanimate:')
+    marker='        if let (Some(b), Some(ch), true) = (self.balance.as_mut(), self.ch.as_mut(), nm_tick) {'
+    assert s.count(marker)==1
+    s=s.replace(marker,'        self.bodyturn_prepare(build,phys_dt);\n'+marker)
+    marker='        let mut bb_walked = 0u32;'
+    assert s.count(marker)==1
+    s=s.replace(marker,'        self.bodyturn_finish();\n'+marker)
+    marker='        self.apply_psanimate(&mut held,dt);'
+    assert s.count(marker)==1
+    s=s.replace(marker,marker+'\n        self.apply_bodyturn(&mut held,build,dt);');p.write_text(s)
+    p=root/'crates/delirium/src/ragdoll.rs';s=p.read_text()
+    assert s.count('    fn wake(&mut self) {')==1
+    p.write_text(s.replace('    fn wake(&mut self) {','    pub(crate) fn wake(&mut self) {'))
+
     core_slots=sorted({int(i) for f in (root/'crates/delirium/src').rglob('*.rs') for i in re.findall(r'kv!\((\d+)',f.read_text())})
     (d/'kv-core-slots.txt').write_text(' '.join(map(str,core_slots)))
     inventory={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'crates/delirium/src').rglob('*.rs')}

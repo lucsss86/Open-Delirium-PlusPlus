@@ -13,9 +13,9 @@
     "crates/delirium/src/grabhelper.rs": "313ebf625ff1f5f00f8087d1ed15aaa8d47616cb26e420d4cfcda4ce33c2175a",
     "crates/delirium/src/shottask.rs": "3cc6a4a29078c6665b4b148fd5be70c6255aa4c8e26caef288398e13d4d9a70b",
     "crates/delirium/src/bvh.rs": "0b38783ec81ee7151f68d277a7de5fc35680f980b6a3c415b10d68911efa8aec",
-    "crates/delirium/src/ragdoll.rs": "02c6a2505f9e41b3f9468dc7e0577e5fcd91bb95ce8c1b393330176039940733",
+    "crates/delirium/src/ragdoll.rs": "04d55f732f8d06ed34c71a212749f48d9487cac96a83ab1fb48e811549900fb3",
     "crates/delirium/src/jumproll.rs": "2b800480235fb0e395bd719dd575af30f0e918396fdbd0c9a009ebbaa8fa43d1",
-    "crates/delirium/src/nm.rs": "674bd0a9667f59274ee961d8c9f6b6f54c22c4265d43a748cbc59b58758935b7",
+    "crates/delirium/src/nm.rs": "e946284e8580a2c3f6969d0604accf071a93509dba8c9673d910e0b93782ea20",
     "crates/delirium/src/brace.rs": "03ba42b9cf4290ec53f468d3150d43715f7a8f79ae9b7e3c31f55194cc1eae36",
     "crates/delirium/src/nmfl.rs": "ac691f110b6a7e222b929eacead47cca0c32e1f05ddf3fe91f50385f454c9c7d",
     "crates/delirium/src/climbgrab.rs": "9d906be8acc768122f3a19144a328ba4baced46fcb37bed96b2379a7a8134206",
@@ -70,7 +70,8 @@
     "crates/delirium/src/animals/mod.rs": "be02c1a78537ed068169009a25bf1e2b9fcec197748c8887b59ceca75ebcb3f7",
     "crates/delirium/src/animals/horse.rs": "45df5be26f506485bd1e971af7870aed9f2245e2e4583f0e6a4585def67567a4",
     "crates/delirium/src/animals/horse_rdr2.rs": "5a595880e4a055bc88b92529b06215382305f12d26b3f4dc9239e298b7c678bf",
-    "crates/delirium/src/nm/psanimate_control.rs": "79d4115fe1c2dfc72ab2b83214cd53ac407d72b413fd892b79dd47e8ea16a489"
+    "crates/delirium/src/nm/psanimate_control.rs": "8611a930aac3e9970531852cddaf3fbbb226a5211c4c6880796cc9c4c9a1b06e",
+    "crates/delirium/src/nm/bodyturn_control.rs": "1138103d52d79cb7f69c9fd649757cbf782f85ad9920f4e0270e520a837bc3af"
   },
-  "feature_milestone": "psanimate-stable"
+  "feature_milestone": "bodyturn"
 }
