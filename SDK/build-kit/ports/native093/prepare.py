@@ -66,6 +66,27 @@ def prepare(root, legacy, overlay):
     }
 
 '''+marker);p.write_text(s)
+
+    # PSAnimateStable is an authored outgoing-drive layer. It does not overwrite
+    # native Character targets or introduce another physical body.
+    p=root/'crates/delirium/src/nm.rs';s=p.read_text()
+    s=s.replace('mod protection_control;','mod protection_control;\nmod psanimate_control;\npub use psanimate_control::{PsAnimateStableConfig,PsBalanceMode,ps_blend};')
+    s=s.replace('    protection_targets: [Option<ProtectionTarget>;2],','    psanimate: psanimate_control::PsAnimateStable,\n    protection_targets: [Option<ProtectionTarget>;2],')
+    s=s.replace('let mut a = Agent { protection_targets:','let mut a = Agent { psanimate: Default::default(), protection_targets:')
+    marker='        Some(held)\n    }\n\n    fn physics_done'
+    assert s.count(marker)==1
+    s=s.replace(marker,'        self.apply_psanimate(&mut held,dt);\n'+marker);p.write_text(s)
+    p=root/'crates/delirium/src/ragdoll.rs';s=p.read_text()
+    marker='    pub fn pin(&mut self, k: usize, to: Transform) {'
+    assert s.count(marker)==1
+    s=s.replace(marker,'''    pub fn part_constrained(&self,k:usize)->bool {
+        self.pins.get(k).is_none_or(Option::is_some)
+            ||self.cons.get(k).is_some_and(|c|c.0.is_some()||c.1.is_some())
+            ||self.grips.iter().any(|g|g.0==k)
+    }
+
+'''+marker);p.write_text(s)
+
     core_slots=sorted({int(i) for f in (root/'crates/delirium/src').rglob('*.rs') for i in re.findall(r'kv!\((\d+)',f.read_text())})
     (d/'kv-core-slots.txt').write_text(' '.join(map(str,core_slots)))
     inventory={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'crates/delirium/src').rglob('*.rs')}

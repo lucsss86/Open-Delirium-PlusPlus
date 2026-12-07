@@ -22,6 +22,27 @@ NM_API int32_t nm_animal_frames(const NmAnimal*, float* out, int32_t capacity);
 NM_API int32_t nm_animal_hit(NmAnimal*, int32_t part, const float* xyz, const float* impulse, float damage);
 NM_API int32_t nm_animal_set(NmAnimal*, const char* name, const char* value);
 NM_API int32_t nm_animal_state(const NmAnimal*, char* out, int32_t length);
+
+/* PSAnimateStable: optional authored muscle-drive layer. */
+#define NM_PS_ADAPTIVE 0
+#define NM_PS_BALANCER_PRIORITY 1
+#define NM_PS_DEVELOPER 2
+/* NULL/0 defaults: {1,12,1,.12,.18,4,.5,1}.
+ * weight, stiffness (0 inherits), damping ratio, blend-in/out, target rad/s,
+ * stale timeout (0 holds), Developer balance share; standard-character units. */
+NM_API int32_t nm_agent_psanimate_configure(NmAgent*, int32_t mode, const float* params, int32_t length);
+NM_API int32_t nm_agent_psanimate_pose(NmAgent*, const float* xyz_xyzw, int32_t parts);
+NM_API int32_t nm_agent_psanimate_joint_count(const NmAgent*);
+NM_API int32_t nm_agent_psanimate_joint_part(const NmAgent*, int32_t joint);
+NM_API int32_t nm_agent_psanimate_base_angles(const NmAgent*, float* out, int32_t joint_capacity);
+NM_API int32_t nm_agent_psanimate_angles(NmAgent*, const float* angle_triples, int32_t joints, int32_t additive);
+NM_API int32_t nm_agent_psanimate_weights(NmAgent*, const float* weights, int32_t joints);
+NM_API int32_t nm_agent_psanimate_stop(NmAgent*, int32_t immediate);
+NM_API int32_t nm_agent_psanimate_lock(NmAgent*, int32_t locked);
+NM_API int32_t nm_agent_psanimate_override_reactions(NmAgent*, int32_t on);
+/* enabled, mode, balancing, driven joints, max weight, demand, age, reason bits */
+NM_API int32_t nm_agent_psanimate_status(const NmAgent*, float* out, int32_t length);
+NM_API int32_t nm_agent_psanimate_effective_weights(const NmAgent*, float* out, int32_t joint_capacity);
 #ifdef __cplusplus
 }
 #endif

@@ -2413,6 +2413,12 @@ impl Ragdoll {
         self.wake();
     }
 
+    pub fn part_constrained(&self,k:usize)->bool {
+        self.pins.get(k).is_none_or(Option::is_some)
+            ||self.cons.get(k).is_some_and(|c|c.0.is_some()||c.1.is_some())
+            ||self.grips.iter().any(|g|g.0==k)
+    }
+
     pub fn pin(&mut self, k: usize, to: Transform) {
         self.pins[k] = Some(Transform { translation: to.translation - self.o, ..to });
     }
@@ -5796,4 +5802,5 @@ fn par_each_keeps_a_replay_on_its_thread() {
     GAME_ORDER.with(|g| *g.borrow_mut() = None);
     assert!(items.iter().all(|t| *t == Some(me)));
 }
+
 

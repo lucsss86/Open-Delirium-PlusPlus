@@ -4,6 +4,7 @@ mod protection;
 use protection::*;
 use delirium::hazard as hz;
 mod animals;
+mod psanimate;
 #[unsafe(no_mangle)] pub extern "C" fn nm_core_version()->i32{903}
 #[unsafe(no_mangle)] pub extern "C" fn nm_number_schema()->i32{1107}
 #[unsafe(no_mangle)] pub extern "C" fn nm_numbers_are_provisional()->i32{delirium_data::kv::own() as i32}
@@ -128,6 +129,7 @@ fn release_pose(a:&mut NmAgent){
 }
 
 pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
+    psanimate::gate(a);
     release_pose(a);
     let mut net=std::mem::take(&mut a.more.network);
     let lock=net.external_lock||a.dead||a.mode==NM_MODE_FOLLOW||a.shot.is_some()||a.blast.is_some()||a.fire.is_some()
