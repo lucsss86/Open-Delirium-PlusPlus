@@ -12,8 +12,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      SDK_RUN: "47721575943"
-      SDK_COMMIT: "fb2f8771c2499de9ff9b375f81d03943c96b1484"
+      SDK_RUN: "47841744048"
+      SDK_COMMIT: "7fe7a58c7a004893077cbf7225744f044e157799"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,15 +36,15 @@ jobs:
         run: git diff --exit-code "$SDK_COMMIT" HEAD -- SDK/source SDK/build-kit
       - uses: actions/download-artifact@v4
         with:
-          name: psanimate-stable-sdk
+          name: bodyturn-sdk
           path: native-sdk
-          run-id: 47721575943
+          run-id: 47841744048
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: psanimate-stable-windows-sdk
+          name: bodyturn-windows-sdk
           path: windows-sdk
-          run-id: 47721575943
+          run-id: 47841744048
           github-token: ${{ github.token }}
       - name: Publish the exact tested libraries and reports
         run: |
@@ -55,19 +55,19 @@ jobs:
           sdk=Path('SDK');source=Path('native-sdk')
           for platform,src in [('android',source/'android/libdelirium_room.so'),('linux',source/'linux/libdelirium_room.so'),('windows',Path('windows-sdk/delirium_physics.dll'))]:
               dst=sdk/'bin'/platform/src.name;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
-          dest=sdk/'validation/psanimate-stable';dest.mkdir(parents=True,exist_ok=True)
-          for name in ['NATIVE093-PROVENANCE.json','native093-physics.json','support-recovery.json','protection-regression.json','hazard-animals.json','psanimate-stable.json']:
+          dest=sdk/'validation/bodyturn';dest.mkdir(parents=True,exist_ok=True)
+          for name in ['NATIVE093-PROVENANCE.json','native093-physics.json','support-recovery.json','protection-regression.json','hazard-animals.json','psanimate-stable.json','bodyturn.json']:
               shutil.copy2(source/name,dest/name)
-          identity={'source_commit':os.environ['SDK_COMMIT'],'run_id':int(os.environ['SDK_RUN']),'milestone':'psanimate-stable','game_required':False,'number_mode':'provisional'}
+          identity={'source_commit':os.environ['SDK_COMMIT'],'run_id':int(os.environ['SDK_RUN']),'milestone':'bodyturn','game_required':False,'number_mode':'provisional'}
           (sdk/'validation/current-build.json').write_text(json.dumps(identity,indent=2)+'\n')
           checks=[hashlib.sha256(p.read_bytes()).hexdigest()+'  '+str(p.relative_to(sdk)) for p in sorted((sdk/'bin').rglob('*')) if p.is_file()]
           (sdk/'SHA256SUMS').write_text('\n'.join(checks)+'\n')
           run='https://github.com/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+os.environ['SDK_RUN']
-          pending='The new APIs require the PSAnimateStable build; the previous published binary identity remains recorded until that build is promoted.'
-          p=sdk/'README.md';s=p.read_text().replace(pending,'The checked-in libraries include PSAnimateStable.')
+          pending="BodyTurn's new APIs require the BodyTurn build; the previous published binary identity remains recorded until that build is promoted."
+          p=sdk/'README.md';s=p.read_text().replace(pending,'The checked-in libraries include BodyTurn and PSAnimateStable.')
           start=s.index('The checked-in `bin/` libraries');end=s.index('\n\n```sh',start)
-          s=s[:start]+f'The checked-in `bin/` libraries match the tested PSAnimateStable SDK from [run {os.environ["SDK_RUN"]}]({run}), source commit `{os.environ["SDK_COMMIT"]}`. Hashes are in `SHA256SUMS`; build identity is in `validation/current-build.json`. Earlier milestone reports remain in their named folders. The standalone artifacts include the complete prepared source. To compile locally:'+s[end:];p.write_text(s)
-          p=Path('README.md');p.write_text(p.read_text().replace(pending,'The checked-in SDK libraries include PSAnimateStable; build identity and hashes are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.'))
+          s=s[:start]+f'The checked-in `bin/` libraries match the tested BodyTurn SDK from [run {os.environ["SDK_RUN"]}]({run}), source commit `{os.environ["SDK_COMMIT"]}`. Hashes are in `SHA256SUMS`; build identity is in `validation/current-build.json`. Earlier milestone reports remain in their named folders. The standalone artifacts include the complete prepared source. To compile locally:'+s[end:];p.write_text(s)
+          p=Path('README.md');p.write_text(p.read_text().replace(pending,'The checked-in SDK libraries include BodyTurn and PSAnimateStable; build identity and hashes are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.'))
           PY
       - name: Commit tested SDK milestone
         run: |
@@ -75,6 +75,6 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add SDK/bin SDK/validation SDK/SHA256SUMS SDK/README.md README.md
           if ! git diff --cached --quiet; then
-            git commit -m "Publish tested PSAnimateStable SDK from run $SDK_RUN"
+            git commit -m "Publish tested BodyTurn SDK from run $SDK_RUN"
             git push origin HEAD:main
           fi
