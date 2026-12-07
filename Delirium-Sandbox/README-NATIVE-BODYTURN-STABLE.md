@@ -21,7 +21,7 @@ Turn tests establish lifted feet, single-foot support and maintained balance on 
 
 ## Build and test
 
-Extract `sdk/full-native093-source.tar.gz` into a new `sdk-source` directory. Build native SDK there with `cargo build --locked -p delirium-sdk --features hybrid --release`. Copy the resulting shared library to the platform's `bin` directory and rebuild the corresponding bridge. Linux bridge supports `CC=cc`.
+Obtain `full-native093-source.tar.gz` from [the tested CI artifacts](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47867786667) (also included under `sdk/` in the full project package). Extract it into a new `sdk-source` directory. Build native SDK there with `cargo build --locked -p delirium-sdk --features hybrid --release`. Copy the resulting shared library to the platform's `bin` directory and rebuild the corresponding bridge. Linux bridge supports `CC=cc`.
 
 Godot bridge test:
 `godot --headless --path . --script res://tests/native_bodyturn_stable.gd`

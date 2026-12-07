@@ -1,15 +1,9 @@
-# Delirium Sandbox — Recovery
+# V22 sandbox integration
 
-Destination for the full Godot project, **Delirium-Recovery.zip** (1,471 ZIP entries, SHA-256 `baeb33e9f044edc591d8b78bc87e6c9e121c7ad7fe5ee682663f5d4517670f2e`).
+This folder contains the updated bridge, changed gameplay scripts, tests and compiled native libraries for the supplied Delirium-V22-Graphics-Fred.zip. The original V22 asset archive remains separate; this repository folder alone is not the full Godot game distribution.
 
-**Import status:** the local project archive has been verified against the SDK binaries but has not yet been transferred to this Git repository. This folder is not a runnable project until the archive is extracted here. The GitHub connector can write text and existing Git objects, but cannot upload the local binary archive directly.
+Apply the compact V23 update to a copy of V22 with Godot closed, then reopen project.godot. Matching Android ARM64, Linux x86-64 and Windows x86-64 SDK/bridge pairs are included in bin. Preserve the other V22 binaries and assets. No GTA IV installation is required.
 
-To import, download the exact Recovery ZIP from the conversation and run the included script from the repository root:
-```sh
-python Delirium-Sandbox/import_recovery.py /path/to/Delirium-Recovery.zip
-git add -f Delirium-Sandbox
-git commit -m "Import complete Delirium Recovery Godot project"
-git push origin main
-```
+The SDK source is ../SDK/source, with the reproducible 0.9.3 build recipe under ../SDK/build-kit. Native support recovery, footing, turning, hazard perception and animation arbitration are SDK policy; Godot supplies input, task handoff and visual presentation.
 
-Open `Delirium-Sandbox/project.godot` in Godot after import. The script checks the archive and all three SDK library hashes. It does not download or publish proprietary assets elsewhere. Keep the repository private; the sandbox includes user-supplied game assets. Do not redistribute them without the appropriate rights.
+See README-NATIVE-BODYTURN-STABLE.md and ../docs/FootingStableChecklist.md for validated behaviour and remaining limits. The CI build is https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47867786667 .
