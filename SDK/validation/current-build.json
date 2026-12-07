@@ -1,7 +1,7 @@
 {
-  "source_commit": "f59a88f9224cfd78a01886e7d46db17f59009b41",
-  "run_id": 47686313508,
-  "milestone": "native-hazard-brace-animals",
+  "source_commit": "fb2f8771c2499de9ff9b375f81d03943c96b1484",
+  "run_id": 47721575943,
+  "milestone": "psanimate-stable",
   "game_required": false,
   "number_mode": "provisional"
 }
