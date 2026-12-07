@@ -12,8 +12,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      SDK_RUN: "47841744048"
-      SDK_COMMIT: "7fe7a58c7a004893077cbf7225744f044e157799"
+      SDK_RUN: "47867786667"
+      SDK_COMMIT: "a6f17b31f8991989a49b3235c9e478b0bfe9f3d4"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,13 +38,19 @@ jobs:
         with:
           name: bodyturn-sdk
           path: native-sdk
-          run-id: 47841744048
+          run-id: 47867786667
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: bodyturn-windows-sdk
           path: windows-sdk
-          run-id: 47841744048
+          run-id: 47867786667
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: footing-stable-godot-libraries
+          path: godot-libraries
+          run-id: 47867786667
           github-token: ${{ github.token }}
       - name: Publish the exact tested libraries and reports
         run: |
@@ -55,10 +61,14 @@ jobs:
           sdk=Path('SDK');source=Path('native-sdk')
           for platform,src in [('android',source/'android/libdelirium_room.so'),('linux',source/'linux/libdelirium_room.so'),('windows',Path('windows-sdk/delirium_physics.dll'))]:
               dst=sdk/'bin'/platform/src.name;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
-          dest=sdk/'validation/bodyturn';dest.mkdir(parents=True,exist_ok=True)
-          for name in ['NATIVE093-PROVENANCE.json','native093-physics.json','support-recovery.json','protection-regression.json','hazard-animals.json','psanimate-stable.json','bodyturn.json']:
+          dest=sdk/'validation/footing-stable';dest.mkdir(parents=True,exist_ok=True)
+          for name in ['NATIVE093-PROVENANCE.json','native093-physics.json','support-recovery.json','protection-regression.json','hazard-animals.json','psanimate-stable.json','bodyturn.json','footing.json']:
               shutil.copy2(source/name,dest/name)
-          identity={'source_commit':os.environ['SDK_COMMIT'],'run_id':int(os.environ['SDK_RUN']),'milestone':'bodyturn','game_required':False,'number_mode':'provisional'}
+          for src in Path('godot-libraries').rglob('*'):
+              if src.is_file():
+                  dst=Path('Delirium-Sandbox/bin')/src.relative_to('godot-libraries')
+                  dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
+          identity={'source_commit':os.environ['SDK_COMMIT'],'run_id':int(os.environ['SDK_RUN']),'milestone':'footing-stable','game_required':False,'number_mode':'provisional'}
           (sdk/'validation/current-build.json').write_text(json.dumps(identity,indent=2)+'\n')
           checks=[hashlib.sha256(p.read_bytes()).hexdigest()+'  '+str(p.relative_to(sdk)) for p in sorted((sdk/'bin').rglob('*')) if p.is_file()]
           (sdk/'SHA256SUMS').write_text('\n'.join(checks)+'\n')
@@ -66,15 +76,16 @@ jobs:
           pending="BodyTurn's new APIs require the BodyTurn build; the previous published binary identity remains recorded until that build is promoted."
           p=sdk/'README.md';s=p.read_text().replace(pending,'The checked-in libraries include BodyTurn and PSAnimateStable.')
           start=s.index('The checked-in `bin/` libraries');end=s.index('\n\n```sh',start)
-          s=s[:start]+f'The checked-in `bin/` libraries match the tested BodyTurn SDK from [run {os.environ["SDK_RUN"]}]({run}), source commit `{os.environ["SDK_COMMIT"]}`. Hashes are in `SHA256SUMS`; build identity is in `validation/current-build.json`. Earlier milestone reports remain in their named folders. The standalone artifacts include the complete prepared source. To compile locally:'+s[end:];p.write_text(s)
+          s=s[:start]+f'The checked-in `bin/` libraries match the tested native footing SDK from [run {os.environ["SDK_RUN"]}]({run}), source commit `{os.environ["SDK_COMMIT"]}`. Hashes are in `SHA256SUMS`; build identity is in `validation/current-build.json`. Earlier milestone reports remain in their named folders. The standalone artifacts include the complete prepared source. To compile locally:'+s[end:];p.write_text(s)
           p=Path('README.md');p.write_text(p.read_text().replace(pending,'The checked-in SDK libraries include BodyTurn and PSAnimateStable; build identity and hashes are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.'))
           PY
       - name: Commit tested SDK milestone
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add SDK/bin SDK/validation SDK/SHA256SUMS SDK/README.md README.md
+          git add SDK/bin SDK/validation SDK/SHA256SUMS SDK/README.md README.md Delirium-Sandbox/bin
           if ! git diff --cached --quiet; then
-            git commit -m "Publish tested BodyTurn SDK from run $SDK_RUN"
+            git commit -m "Publish tested native footing SDK from run $SDK_RUN"
             git push origin HEAD:main
           fi
+

@@ -24,9 +24,9 @@ nm_agent_bodyturn_direction(agent, direction);
 
 Stream direction requests before physics updates. The Z component is ignored, but a nonzero planar direction is required. `nm_agent_bodyturn_velocity` takes your existing locomotion's desired planar velocity and requests its heading; near-zero velocity leaves the previous target unchanged and does not refresh its expiry timer. Use explicit facing directions to strafe or walk backwards without turning towards movement.
 
-**This controller does not generate walking, a gait cycle or turn-animation clips.** It supplies facing control for your existing animation/locomotion system. The movement regression uses the existing player controller and an external impulse; it does not establish a complete walking-animation system.
+**BodyTurn now requests single-foot stance correction through DBM. It does not generate a walking gait or turn-animation clips.** It supplies facing control for your existing animation/locomotion system. The movement regression uses the existing player controller and an external impulse; it does not establish a complete walking-animation system.
 
-Mode `NM_BODYTURN_WHOLE` (0) turns the body with DBM support. `NM_BODYTURN_UPPER` (1) turns only the upper body within its configured limit and holds lower-body heading approximately. The current implementation requires the 21-part Fred layout and an active native balancer; animal rigs and airborne turning are outside this milestone. In FOLLOW mode, retain the existing host contract: feed body states and apply returned forces/torques in your game physics. This update does not wire a particular Godot/Arena project automatically.
+Mode `NM_BODYTURN_WHOLE` (0) turns the body with DBM support. `NM_BODYTURN_UPPER` (1) turns only the upper body within its configured limit and holds lower-body heading approximately. The current implementation requires the 21-part Fred layout and an active native balancer; animal rigs and airborne turning are outside this milestone. In FOLLOW mode, retain the existing host contract: feed body states and apply returned forces/torques in your game physics. The V22 sandbox integration is now included; see NativeFootingStable.md for the bridge and remaining validation limits.
 
 Seven optional configuration floats:
 
@@ -49,3 +49,7 @@ Settings use standard-character units. Rate/acceleration limit the controller's 
 ## Validation
 
 The regression executes the actual compiled native solver: +90° and −45° standing turns, upper-body turning, desired-velocity steering during player-controller movement, input validation, expiry, owner locks, ShotTask priority, physical PSAnimateStable spine-animation coexistence and no transform teleport at target submission. The local run completed 3,246 physics steps with balance active throughout the requested turns. Platform-specific CI reports are published with each build; live game/device testing and broader surfaces, rigs and motion speeds remain unverified. Existing balance, Recovery, hazard, animal and PSAnimateStable regressions continue to run.
+
+## Native footing update
+
+The optional heading target now feeds a conservative stance-placement request to DBM. DBM retains ground probing, limb reach, foot lift, support transfer and landing calculations. Only the swinging foot receives an updated yaw reference. Pinned feet preempt whole-body steering. The stance target and trigger thresholds are authored; they are not represented as original Morpheme turn-selection logic. Flat-ground validation measured 6.9/10.9 cm maximum foot lift, 94 single-foot-support frames and zero frames with both feet unsupported during the 900-frame turn request. General terrain and moving platforms remain unverified.

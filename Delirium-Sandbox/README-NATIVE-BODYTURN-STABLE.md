@@ -9,7 +9,7 @@ The SDK owns support eligibility, instant recovery, turn stepping, hazard sensin
 - Godot reads `support_status` to relinquish its own high-fall task; it does not independently decide posture/contact thresholds or wait for a confirmation timer. Ordinary SDK recovery stays on the same agent.
 - Physical arm-only pose requests, aiming and manual reaching go through PSAnimateStable. Legs and balance remain native. Constrained limbs and native reactions retain priority.
 - Physical player and NPC facing use SDK BodyTurn. The player can look within the head limit; movement or looking beyond that limit requests a body turn.
-- Player Sandbox mouse motion rotates the view while using tools or holding a prop, without requiring the right mouse button. Editor/UI ownership remains separate.
+- Player Sandbox mouse motion rotates the view while using tools or holding a prop, without requiring the right mouse button. Clicking the player viewport captures the mouse; opening UI, changing modes or losing focus releases it. Editor/UI ownership remains separate.
 - First-person unarmed viewmodel wrists are brought further forward to expose more forearm and upper arm. This is a visual overlay; impacts and collision use the actual native body.
 - Hazard HeadAvoid separation/importance math is now connected to native neck muscles. Hazard gaze blends over voluntary gaze while a threat is active; the balancer keeps the spine. Source network look-ahead is 0.5 seconds and the HeadAvoid default safe radius is 0.5 metres.
 
@@ -21,7 +21,7 @@ Turn tests establish lifted feet, single-foot support and maintained balance on 
 
 ## Build and test
 
-Build native SDK from `sdk-source` with `cargo build --locked -p delirium-sdk --features hybrid --release`. Copy the resulting shared library to the platform's `bin` directory and rebuild the corresponding bridge. Linux bridge supports `CC=cc`.
+Extract `sdk/full-native093-source.tar.gz` into a new `sdk-source` directory. Build native SDK there with `cargo build --locked -p delirium-sdk --features hybrid --release`. Copy the resulting shared library to the platform's `bin` directory and rebuild the corresponding bridge. Linux bridge supports `CC=cc`.
 
 Godot bridge test:
 `godot --headless --path . --script res://tests/native_bodyturn_stable.gd`

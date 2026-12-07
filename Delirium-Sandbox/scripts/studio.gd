@@ -1432,8 +1432,9 @@ func _unhandled_input(event:InputEvent) -> void:
 		if not event.pressed or not _inside_view(event.position):return
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			mouse_down=true
+			if session_mode==5 and sandbox!=null and sandbox.player_tools.active():Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 			if sandbox!=null and sandbox.player_tools.equipped():sandbox.player_tools.set_fire(true)
-			else:_begin_pointer(event.position)
+			else:_begin_pointer(sandbox.player_tools.center_screen() if session_mode==5 and sandbox!=null and sandbox.player_tools.active() else event.position)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			orbit_mouse=true
 		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
@@ -1496,6 +1497,7 @@ func _touch_zoom(old_gap:float,new_gap:float)->void:
 		_update_camera()
 		_refresh_grab_target()
 func _cancel_physical_controls()->void:
+	if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	if sandbox!=null:
 		sandbox.brain.reset_manual()
 		if sandbox.player_tools.fire_held:_end_pointer()
@@ -1720,6 +1722,7 @@ func _notification(what:int)->void:
 		if animator.recording:animator.cancel_export()
 		if animator.dirty:animator.save()
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 		if gesture_wheel != null: gesture_wheel.close_wheel()
 		if skate!=null:skate.reset_touch()
 		if catalog!=null:catalog.cancel()
@@ -2058,6 +2061,7 @@ func _tab(title:String) -> VBoxContainer:
 	return v
 
 func _open_tab(index:int) -> void:
+	if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	if catalog!=null and index!=tab_index.get("Spawn",-1):catalog.cancel()
 	drawer_tabs.current_tab = index
 	if index==tab_index.get("Shader editor",-1):_load_shader_editor()
@@ -2171,6 +2175,7 @@ func _set_fps(value:int) -> void:
 	Engine.max_fps=value
 
 func _toggle_camera() -> void:
+	if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	_cancel_physical_controls()
 	if player_mode and sandbox!=null and not taxi_drive:
 		if not free_move and not sandbox.player_tools.first_person:
@@ -3279,6 +3284,7 @@ func _initialize_frontend()->void:
 	frontend=MainMenu.new();add_child(frontend);frontend.setup(self,presentation_settings)
 
 func _open_main_menu()->void:
+	if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	if not is_instance_valid(frontend):return
 	if frontend.busy:return
 	if animator!=null and animator.recording:
@@ -3595,6 +3601,7 @@ func _adopt_player()->void:
 		selected=id;agents[id]["player_owned"]=true
 
 func _set_session(next:int)->void:
+	if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	if lan!=null and (lan.ready_for_clients or lan.world_ready) and next!=(4 if lan.skate_room else 5):
 		_set_status("Leave the LAN room before changing modes");return
 	if sandbox_meat!=null and next!=5:sandbox_meat.clear()

@@ -1,5 +1,7 @@
 # Open Delirium++ — Native 0.9.3
 
+**Native footing and V22 sandbox integration:** turn steps through DBM, timer-free support recovery, PSAnimateStable physical arms, native hazard head avoidance, and player tool freelook. [Implementation, evidence and remaining gaps](docs/NativeFootingStable.md).
+
 **BodyTurn** adds optional physical whole-body and upper-body steering for standing and locomotion integration. [Controls, actuator details and limits](docs/BodyTurn.md). The checked-in SDK libraries include BodyTurn and PSAnimateStable; build identity and hashes are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.
 
 **PSAnimateStable** adds optional muscle-driven procedural animation with adaptive, balancer-priority and developer-controlled ownership. [Integration guide](docs/PSAnimateStable.md). The checked-in SDK libraries include PSAnimateStable; build identity and hashes are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.
@@ -97,4 +99,5 @@ this update. Device execution remains a separate check from compilation.
 See [CREDITS.md](CREDITS.md), [LICENSE](LICENSE),
 [data provenance](SDK/build-kit/data/arena/provenance.json) and
 [the native integration kit](SDK/build-kit/ports/native093/README.md).
+
 
