@@ -1,12 +1,12 @@
 # Open Delirium++ SDK — 0.9.3 no-game
 
-[BodyTurn integration](../docs/BodyTurn.md): procedural heading control with native balance and optional upper-body turning. BodyTurn's new APIs require the BodyTurn build; the previous published binary identity remains recorded until that build is promoted.
+[BodyTurn integration](../docs/BodyTurn.md): procedural heading control with native balance and optional upper-body turning. The checked-in libraries include BodyTurn and PSAnimateStable.
 
 PSAnimateStable source and its integration guide are now included. [API and balance policies](../docs/PSAnimateStable.md). The checked-in libraries include PSAnimateStable.
 
 `source/` and `build-kit/` now include native hazard/object bracing and render-independent animal controllers. See [implementation and validation](../docs/NATIVE-HAZARD-BRACE-ANIMALS.md) and `source/crates/delirium-sdk/include/open_delirium_behaviours.h` for the added API.
 
-The checked-in `bin/` libraries match the tested PSAnimateStable SDK from [run 47721575943](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47721575943), source commit `fb2f8771c2499de9ff9b375f81d03943c96b1484`. Hashes are in `SHA256SUMS`; build identity is in `validation/current-build.json`. Earlier milestone reports remain in their named folders. The standalone artifacts include the complete prepared source. To compile locally:
+The checked-in `bin/` libraries match the tested BodyTurn SDK from [run 47841744048](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47841744048), source commit `7fe7a58c7a004893077cbf7225744f044e157799`. Hashes are in `SHA256SUMS`; build identity is in `validation/current-build.json`. Earlier milestone reports remain in their named folders. The standalone artifacts include the complete prepared source. To compile locally:
 
 ```sh
 cargo build --locked --manifest-path SDK/source/Cargo.toml -p delirium-sdk --features hybrid --release

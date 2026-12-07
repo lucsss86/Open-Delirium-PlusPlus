@@ -1,0 +1,58 @@
+{
+  "behaviour": "BodyTurn",
+  "cases": [
+    {
+      "target_yaw": 1.5707963267948966,
+      "upper_only": false,
+      "moving": false,
+      "final_pelvis_yaw": 1.5336155891418457,
+      "final_error": 0.03718078136444092,
+      "head_yaw_change": 1.5405397773244711,
+      "max_translation_m": 0.17189264851293362,
+      "max_requested_rate": 0.5884163975715637,
+      "psanimate_spine_motion": 0.044279738433009586,
+      "psanimate_spine_coexistence": true,
+      "lock_preemption": true,
+      "timeout_release": true,
+      "reaction_preemption": true,
+      "invalid_input_rejected": true,
+      "physics_frames": 906
+    },
+    {
+      "target_yaw": -0.7853981633974483,
+      "upper_only": false,
+      "moving": false,
+      "final_pelvis_yaw": -0.6608898639678955,
+      "final_error": 0.1245083138346672,
+      "head_yaw_change": -0.8350006159860096,
+      "max_translation_m": 0.0810162795917562,
+      "max_requested_rate": 0.5921033620834351,
+      "physics_frames": 780
+    },
+    {
+      "target_yaw": 0.7853981633974483,
+      "upper_only": true,
+      "moving": false,
+      "final_pelvis_yaw": 0.042906567454338074,
+      "final_error": 0.742491602897644,
+      "head_yaw_change": 0.48601943396027547,
+      "max_translation_m": 0.06577152743482155,
+      "max_requested_rate": 0.5992375016212463,
+      "physics_frames": 780
+    },
+    {
+      "target_yaw": 0.7853981633974483,
+      "upper_only": false,
+      "moving": true,
+      "final_pelvis_yaw": 0.7132492065429688,
+      "final_error": 0.07214897871017456,
+      "head_yaw_change": -1.1437263511541202,
+      "max_translation_m": 0.16707595316232776,
+      "max_requested_rate": 0.5885664224624634,
+      "physics_frames": 780
+    }
+  ],
+  "physics_frames": 3246,
+  "no_transform_teleport": true,
+  "balanced_during_requested_turns": true
+}

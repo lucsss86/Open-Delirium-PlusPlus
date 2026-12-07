@@ -1,6 +1,6 @@
 # Open Delirium++ — Native 0.9.3
 
-**BodyTurn** adds optional physical whole-body and upper-body steering for standing and locomotion integration. [Controls, actuator details and limits](docs/BodyTurn.md). BodyTurn's new APIs require the BodyTurn build; the previous published binary identity remains recorded until that build is promoted.
+**BodyTurn** adds optional physical whole-body and upper-body steering for standing and locomotion integration. [Controls, actuator details and limits](docs/BodyTurn.md). The checked-in SDK libraries include BodyTurn and PSAnimateStable; build identity and hashes are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.
 
 **PSAnimateStable** adds optional muscle-driven procedural animation with adaptive, balancer-priority and developer-controlled ownership. [Integration guide](docs/PSAnimateStable.md). The checked-in SDK libraries include PSAnimateStable; build identity and hashes are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.
 
