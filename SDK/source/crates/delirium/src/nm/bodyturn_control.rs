@@ -104,7 +104,7 @@ impl Agent{
         let Some(ch)=self.ch.as_ref()else{return};let mut out=ch.clone();let frames:Vec<_>=self.doll.frames().collect();
         let angles:Vec<_>=ch.eff.iter().map(|e|e.desired).collect();
         let mut pose=ch.pose(build,frames[0],&angles);
-        let spine=crate::nmrs::Character::mask("us");
+        let spine=if s.upper.abs()>0.001{crate::nmrs::Character::mask("us")}else{vec![]};
         // Rotate desired world orientations progressively along the spine.
         // Only the converted joint motor requests enter the solver.
         for (k,p) in pose.iter_mut().enumerate(){

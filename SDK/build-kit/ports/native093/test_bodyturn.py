@@ -18,6 +18,10 @@ def head_change(a,b):
  ax,ay,az,aw=-a[0],-a[1],-a[2],a[3];bx,by,bz,bw=b
  x=bw*ax+bx*aw+by*az-bz*ay;y=bw*ay-bx*az+by*aw+bz*ax;z=bw*az+bx*ay-by*ax+bz*aw;w=bw*aw-bx*ax-by*ay-bz*az
  return math.atan2(2*(w*z+x*y),1-2*(y*y+z*z))
+def relative_torso_up(fr):
+ v=[fr[84+j]-fr[j] for j in range(3)];q=[-fr[3],-fr[4],-fr[5]];w=fr[6]
+ cross=lambda a,b:[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+ t=[2*x for x in cross(q,v)];u=cross(q,t);r=[v[i]+w*t[i]+u[i] for i in range(3)];n=math.sqrt(sum(x*x for x in r));return [x/n for x in r]
 def case(target,upper=False,moving=False,ownership=False):
  w=fn('nm_world_create',P,[])();ok(fn('nm_world_add_floor',I,[P,F,F,F,F])(w,0,0,0,60));a=fn('nm_agent_create',P,[P,V,F,F])(build,None,0,1);assert a
  agents=(P*1)(a);fr=(F*147)();st=(F*8)();ticks=0
@@ -43,6 +47,23 @@ def case(target,upper=False,moving=False,ownership=False):
   if moving:assert peak_motion>.01,peak_motion
   result=dict(target_yaw=target,upper_only=upper,moving=moving,final_pelvis_yaw=st[2],final_error=err,head_yaw_change=measured,max_translation_m=peak_motion,max_requested_rate=peak_rate)
   if ownership:
+   # With no requested torso twist, BodyTurn must leave PSAnimateStable's
+   # spine layer available instead of claiming unused joints.
+   ok(cfg(a,0,(F*7)(.6,1.2,1,0,12,1.5,.5),7))
+   ps=fn('nm_agent_psanimate_configure',I,[P,I,V,I]);pc=fn('nm_agent_psanimate_joint_count',I,[P])(a)
+   pp=fn('nm_agent_psanimate_joint_part',I,[P,I]);sp=[i for i in range(pc) if 7<=pp(a,i)<=10]
+   ok(ps(a,2,(F*8)(.6,0,1,.1,.15,3,.5,0),8))
+   ok(fn('nm_agent_psanimate_weights',I,[P,V,I])(a,(F*pc)(*[int(i in sp) for i in range(pc)]),pc));aa=[0.]*(pc*3)
+   for i in sp:aa[i*3]=.02
+   pa=fn('nm_agent_psanimate_angles',I,[P,V,I,I]);pe=fn('nm_agent_psanimate_effective_weights',I,[P,V,I]);pw=(F*pc)()
+   before_spine=relative_torso_up(fr)
+   for _ in range(60):
+    submit();ok(pa(a,(F*len(aa))(*aa),pc,1));step();assert bal(a)==1 and fallen(a)==0
+   ok(pe(a,pw,pc));assert all(pw[i]>.1 for i in sp)
+   spine_motion=math.dist(before_spine,relative_torso_up(fr));assert spine_motion>.015,spine_motion
+   result['psanimate_spine_motion']=spine_motion
+   ok(fn('nm_agent_psanimate_stop',I,[P,I])(a,1));ok(cfg(a,0,(F*7)(.6,1.2,1,.5,12,1.5,.5),7));submit();step()
+   result['psanimate_spine_coexistence']=True
    assert direction(a,(F*3)(0,0,1))<0 and direction(a,(F*3)(float('nan'),1,0))<0
    assert cfg(a,3,None,0)<0 and cfg(a,0,(F*7)(-1,1,1,.5,12,1,.5),7)<0
    ok(lock(a,1));step();assert st[5]==0 and st[7]==1

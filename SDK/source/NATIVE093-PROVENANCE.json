@@ -71,7 +71,7 @@
     "crates/delirium/src/animals/horse.rs": "45df5be26f506485bd1e971af7870aed9f2245e2e4583f0e6a4585def67567a4",
     "crates/delirium/src/animals/horse_rdr2.rs": "5a595880e4a055bc88b92529b06215382305f12d26b3f4dc9239e298b7c678bf",
     "crates/delirium/src/nm/psanimate_control.rs": "8611a930aac3e9970531852cddaf3fbbb226a5211c4c6880796cc9c4c9a1b06e",
-    "crates/delirium/src/nm/bodyturn_control.rs": "1138103d52d79cb7f69c9fd649757cbf782f85ad9920f4e0270e520a837bc3af"
+    "crates/delirium/src/nm/bodyturn_control.rs": "14b8d90824f529dc6bb5bacc3f72ea72642f72aca28b045847d4a73036a0a4fc"
   },
   "feature_milestone": "bodyturn"
 }
