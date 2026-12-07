@@ -1,0 +1,12 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+CHECK initialize native SDK true
+CHECK native Fred spawn true
+CHECK native instant support predicate true
+CHECK PSAnimateStable arm pose bridge true
+CHECK BodyTurn bridge true
+CHECK physical 90 degree turn completed true
+CHECK foot lifts and supported replants through bridge true
+CHECK PSAnimateStable diagnostics true
+CHECK release voluntary controls true
+CHECK reject invalid direction true

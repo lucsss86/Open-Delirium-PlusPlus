@@ -30,13 +30,14 @@ impl Agent{
     pub fn bodyturn_status(&self)->[f32;8]{self.bodyturn.status}
     pub fn bodyturn_owns_spine(&self)->bool{self.bodyturn.enabled&&self.bodyturn.config.weight>0.0&&self.bodyturn.weight>0.001&&self.bodyturn.upper.abs()>0.001}
     pub(super) fn bodyturn_prepare(&mut self,build:&Build,dt:f32){
+        if let Some(dbm)=self.balance.as_mut().and_then(|b|b.dbm.as_mut()){dbm.turn_yaw=None;}
         if !self.bodyturn.enabled{self.bodyturn_release_feet(build);self.bodyturn.status[0]=0.0;return}
         let balanced=self.balancing()&&!self.fallen;let reacting=self.protection_native_task_busy()||self.nm_twist.active;
         let frames:Vec<_>=self.doll.frames().collect();if frames.len()!=21{return}
         let q=frames[0].rotation*self.pelvis_up.inverse();let f=(q*Vec3::Y).with_z(0.0).normalize_or(Vec3::Y);
         let actual=(-f.x).atan2(f.y);let up=(frames[12].translation-frames[0].translation).normalize_or(Vec3::Z);
         let (_,vel)=self.doll.com();let spin=self.doll.vel(0).1.length();
-        let constrained=self.doll.part_constrained(0)||(self.doll.part_constrained(3)&&self.doll.part_constrained(6));
+        let constrained=self.doll.part_constrained(0)||(self.doll.part_constrained(3)||self.doll.part_constrained(6));
         let has_dbm=self.balance.as_ref().is_some_and(|b|b.dbm.is_some());
         let s=&mut self.bodyturn;s.anchor.get_or_insert(actual);s.age=(s.age+dt).min(1e6);s.actual=actual;
         let stale=s.config.timeout>0.0&&s.age>s.config.timeout;
@@ -61,6 +62,7 @@ impl Agent{
                 s.saved=Some((dbm.pv.fixed_vel,dbm.pv.vel));
                 let requested=actual+bodyturn_wrap(*command-actual)*s.weight;
                 s.written=Vec3::new(-requested.sin(),requested.cos(),0.0);dbm.pv.fixed_vel=true;dbm.pv.vel=s.written;
+                if error.abs()>0.12 {dbm.turn_yaw=Some(requested);}
             }}
         }
         s.status=[1.0,s.target.unwrap_or(actual),actual,bodyturn_wrap(s.target.unwrap_or(actual)-actual),if s.config.upper_only{s.upper_rate}else{s.rate},s.weight,balanced as u8 as f32,reason as f32];
@@ -74,6 +76,7 @@ impl Agent{
         let mut reference=ch.foot_yaw;
         for i in 0..2{let k=ch.joints[(*crate::nmrs::ANKLE())[i]].child;
             if self.doll.part_constrained(k){continue}
+            if self.balance.as_ref().and_then(|b|b.dbm.as_ref()).is_some_and(|d|d.f.stepping!=i as u32+1){continue}
             let c=body.part(k).m.c;
             reference[i]=bodyturn_wrap(crate::nmdbm::atan2(c.x,c.y)+lead);}
         self.ch.as_mut().unwrap().foot_yaw=reference;self.bodyturn.foot_written=reference;self.bodyturn.foot_owned=true;

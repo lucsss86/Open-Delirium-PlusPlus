@@ -44,6 +44,7 @@ jobs:
           python ports/native093/test_hazard_animals.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/hazard-animals.json
           python ports/native093/test_psanimate.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/psanimate-stable.json
           python ports/native093/test_bodyturn.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/bodyturn.json
+          python ports/native093/test_turn_footing.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/footing.json
       - name: Android ARM64 SDK
         shell: bash
         run: |
@@ -60,7 +61,7 @@ jobs:
           "$TOOLCHAIN/llvm-strip" --strip-debug native-sdk/android/libdelirium_room.so
           cp /tmp/delirium093/target/debug/libdelirium_physics.so native-sdk/linux/libdelirium_room.so
           cp data/arena/* native-sdk/arena-data/
-          cp /tmp/delirium093/NATIVE093-PROVENANCE.json /tmp/native093-physics.json /tmp/support-recovery.json /tmp/protection-regression.json /tmp/hazard-animals.json /tmp/psanimate-stable.json /tmp/bodyturn.json native-sdk/
+          cp /tmp/delirium093/NATIVE093-PROVENANCE.json /tmp/native093-physics.json /tmp/support-recovery.json /tmp/protection-regression.json /tmp/hazard-animals.json /tmp/psanimate-stable.json /tmp/bodyturn.json /tmp/footing.json native-sdk/
           tar --exclude='./target' -czf native-sdk/full-native093-source.tar.gz -C /tmp/delirium093 .
           sha256sum native-sdk/android/libdelirium_room.so native-sdk/linux/libdelirium_room.so > native-sdk/SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -89,4 +90,40 @@ jobs:
         with:
           name: bodyturn-windows-sdk
           path: SDK/build-kit/native093-build/target/release/delirium_physics.dll
+
+
+  godot-bridges:
+    needs: [native, windows]
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: Delirium-Sandbox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bodyturn-sdk
+          path: Delirium-Sandbox/sdk-built
+      - uses: actions/download-artifact@v4
+        with:
+          name: bodyturn-windows-sdk
+          path: Delirium-Sandbox/bin/windows
+      - name: Install bridge compilers
+        run: sudo apt-get update -qq && sudo apt-get install -y clang lld binutils
+      - name: Build matching Godot bridges
+        run: |
+          mkdir -p bin/linux
+          cp sdk-built/linux/libdelirium_room.so bin/linux/
+          cp sdk-built/android/libdelirium_room.so bin/
+          bash bridge/build_linux.sh
+          bash bridge/build.sh
+          python bridge/build_windows.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: footing-stable-godot-libraries
+          path: |
+            Delirium-Sandbox/bin/**/*.so
+            Delirium-Sandbox/bin/**/*.dll
+            Delirium-Sandbox/bin/*.so
+          if-no-files-found: error
 

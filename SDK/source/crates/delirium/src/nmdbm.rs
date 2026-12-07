@@ -409,6 +409,11 @@ fn decide(s: &Snap, f: &mut Feet) {
 }
 
 pub fn foot_placement(p: &Params, s: &Snap, f: &mut Feet) {
+    foot_placement_turn(p,s,f,None);
+}
+// Optional authored heading request; the original DBM lift, reach, ground
+// probing, single-foot support and landing tests below remain the actuator.
+fn foot_placement_turn(p: &Params, s: &Snap, f: &mut Feet, turn:Option<f32>) {
     let up = p.up;
     f.height = [sdot(p.target[0], up, b"zyx"), sdot(p.target[1], up, b"zyx")];
     f.pos[0] = sat(s.legs[0].foot.m.d, up, f.height[0], b"zyx");
@@ -428,10 +433,28 @@ pub fn foot_placement(p: &Params, s: &Snap, f: &mut Feet) {
     }
     let (a, c, so) = (s.m.a, s.m.c, p.step_offset);
     let dir_b = vnorm(shz(pc - rpos, up, b"yxz"));
-    let target_a = (c * sdot(c, dir_b, b"zyx") * sdot(a, dir_b, b"zyx")).mul_add(Vec3::splat(-so), pc) - a * so;
+    let mut target_a = (c * sdot(c, dir_b, b"zyx") * sdot(a, dir_b, b"zyx")).mul_add(Vec3::splat(-so), pc) - a * so;
     let dir_a = vnorm(shz(pc - lpos, up, b"yxz"));
-    let target_b = a.mul_add(Vec3::splat(so), (c * sdot(c, dir_a, b"zyx") * sdot(a, dir_a, b"zyx")).mul_add(Vec3::splat(so), pc));
+    let mut target_b = a.mul_add(Vec3::splat(so), (c * sdot(c, dir_a, b"zyx") * sdot(a, dir_a, b"zyx")).mul_add(Vec3::splat(so), pc));
+    let mut turn_step=false;
+    if let Some(yaw)=turn.filter(|_|s.hvel.with_z(0.0).length()<0.65 && p.up.z>0.9) {
+        let side=Vec3::new(yaw.cos(),yaw.sin(),0.0);
+        let half=((rpos-lpos).with_z(0.0).length()*0.5).clamp(0.09*p.size,0.18*p.size);
+        // A small predicted COM displacement, with a centered stance target.
+        let centre=pc;
+        let candidates=[centre-side*half,centre+side*half];
+        let distances=[(candidates[0]-lpos).with_z(0.0).length(),(candidates[1]-rpos).with_z(0.0).length()];
+        let both=s.flags & delirium_data::kv!(258 int)!=0 && s.flags & delirium_data::kv!(7 int)!=0;
+        if (both && inside && distances[0].max(distances[1])>0.025*p.size) || f.stepping!=0 {
+            target_a=candidates[0];target_b=candidates[1];turn_step=both&&inside;
+        }
+    }
     f.dist = [slen(shz(target_a - lpos, up, b"yxz"), b"zyx"), slen(shz(target_b - rpos, up, b"yzx"), b"zyx")];
+    if turn_step && f.stepping==0 && f.countdown>0 {
+        f.stepping=if f.dist[0]>f.dist[1]{1}else{2};
+        f.start=f.pos[f.stepping as usize-1];
+        f.flags &= !delirium_data::kv!(108 int);
+    }
     decide(s, f);
     if f.stepping == 0 {
         f.flags = (f.flags & delirium_data::kv!(259 int)) | (s.flags & delirium_data::kv!(258 int)) | (s.flags & delirium_data::kv!(7 int)) << 1;
@@ -1045,6 +1068,7 @@ pub struct Config {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Dbm {
+    pub turn_yaw: Option<f32>,
     pub p: Params,
     pub f: Feet,
     pub pv: Pelvis,
@@ -1176,7 +1200,7 @@ impl Dbm {
             eprintln!("YAWINIT splay {splay:.4} turn {turn:.4}");
         }
         let pv = Pelvis { centre: f.centre, p52: p.lean_bias, p68: delirium_data::kv!(26), yaw: [turn - splay, -turn - splay], ..default() };
-        let mut d = Dbm { p, f, pv, acc: 0.0, leg_offset: 0.0, knee_scale: 1.0, lean: Lean::default(), lean_vec: Vec3::ZERO, as_force: false, push: Vec3::ZERO, ratio: 0.0, event: None, success: false, held: false, last: (Vec3::Z, Vec3::ZERO),
+        let mut d = Dbm { turn_yaw:None,p, f, pv, acc: 0.0, leg_offset: 0.0, knee_scale: 1.0, lean: Lean::default(), lean_vec: Vec3::ZERO, as_force: false, push: Vec3::ZERO, ratio: 0.0, event: None, success: false, held: false, last: (Vec3::Z, Vec3::ZERO),
             down: (0..2).any(|i| b.doll.touch[b.ch.joints[(*ANKLE())[i]].child] & delirium_data::kv!(7 int) != 0) };
         d.held = d.holding(&b.snap(up), l, r);
         d
@@ -1284,7 +1308,7 @@ impl Dbm {
             let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
             writeln!(f, "{:?}|{:?}|{:?}|{:?}", self.p, s, self.f, self.pv).unwrap();
         }
-        foot_placement(&self.p, &s, &mut self.f);
+        foot_placement_turn(&self.p, &s, &mut self.f,self.turn_yaw);
         pelvis_control(&self.p, &s, &mut self.pv);
         balance_solve(&self.p, &self.f, &self.pv, &mut s);
         self.phase3(&mut s);

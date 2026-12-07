@@ -106,6 +106,13 @@ def prepare(root, legacy, overlay):
     assert s.count('    fn wake(&mut self) {')==1
     p.write_text(s.replace('    fn wake(&mut self) {','    pub(crate) fn wake(&mut self) {'))
 
+    # Native support/heading integration fields. The actuator modules live in overlay.
+    p=root/'crates/delirium/src/nm.rs';s=p.read_text()
+    s=s.replace('pub use protection_control::ProtectionTarget;', 'pub use protection_control::{ProtectionTarget,ProtectionHead};')
+    s=s.replace('    protection_targets: [Option<ProtectionTarget>;2],', '    protection_head: Option<ProtectionHead>,\n    protection_targets: [Option<ProtectionTarget>;2],')
+    s=s.replace('psanimate: Default::default(), protection_targets:', 'psanimate: Default::default(), protection_head:None,protection_targets:')
+    p.write_text(s)
+
     core_slots=sorted({int(i) for f in (root/'crates/delirium/src').rglob('*.rs') for i in re.findall(r'kv!\((\d+)',f.read_text())})
     (d/'kv-core-slots.txt').write_text(' '.join(map(str,core_slots)))
     inventory={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'crates/delirium/src').rglob('*.rs')}
@@ -125,4 +132,5 @@ if __name__=='__main__':
         shutil.copy2(repo/'data/arena/numbers-1096.txt',legacy/'kv-own.txt')
         shutil.copy2(repo/'data/arena/character.json',legacy/'homer-own.json')
     prepare(root,legacy,here/'overlay');print(root)
+
 

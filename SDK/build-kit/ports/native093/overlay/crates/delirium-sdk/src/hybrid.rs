@@ -22,8 +22,8 @@ mod bodyturn;
 #[derive(Default)]
 pub(crate) struct NativeNetwork {
     sensor:NativeSensors,enabled:bool,auto_hazard:bool,brace_enabled:bool,brace_doing:[bool;2],hazard_status:[f32;8],external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
-    arms:[PlacementState;2],hazard_state:HazardState,shield:ShieldManagement,
-    stable:f32,restore_supported:f32,down:f32,pose_owned:bool,
+    arms:[PlacementState;2],head_avoid:HeadAvoid,hazard_state:HazardState,shield:ShieldManagement,
+    stable:f32,down:f32,pose_owned:bool,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
     shield_pose:Vec<Transform>,status:[f32;12],
@@ -129,6 +129,31 @@ fn release_pose(a:&mut NmAgent){
     n.pose_owned=false;n.pose_written.clear();n.follow_written.clear();n.follow_before.clear();n.pose_before.clear();
 }
 
+// One native predicate shared by autonomous recovery and host-owned task handoff.
+fn recovery_eligible(a:&NmAgent,frames:&[Transform],up:Vec3,velocity:Vec3,spin:f32)->bool {
+    let pelvis=frames[0].translation;
+    let foot_ok=|k:usize|{let p=frames[k].translation;
+        a.agent.doll.recovery_foot_contact(k,p)&&pelvis.z-p.z>0.28&&(pelvis-p).with_z(0.0).length()<0.78};
+    !a.dead&&(foot_ok(3)||foot_ok(6))&&up.z>0.58
+        &&a.agent.doll.gone&((1u32<<1)|(1u32<<2)|(1u32<<4)|(1u32<<5)|(1u32<<12))==0
+        &&velocity.with_z(0.0).length()<4.5&&velocity.z.abs()<7.5&&spin<5.0
+}
+/// eligible, native foot mask, torso up, pelvis/lowest-foot height, COM speed,
+/// angular speed, balancing, fallen. Read-only; no elapsed-time condition.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_support_status(a:*const NmAgent,out:*mut f32,len:i32)->i32 {
+    let a=agent_ref!(a);if out.is_null()||len<8{return fail(NM_E_ARG,"support status requires 8 floats")}
+    let frames:Vec<_>=a.agent.doll.frames().collect();if frames.len()!=21{return fail(NM_E_STATE,"support requires Fred layout")}
+    let up=(frames[12].translation-frames[0].translation).normalize_or(Vec3::Z);
+    let (_,vel)=a.agent.doll.com();let spin=a.agent.doll.vel(0).1.length();
+    let mask=(a.agent.doll.recovery_foot_contact(3,frames[3].translation) as u8)
+        |((a.agent.doll.recovery_foot_contact(6,frames[6].translation) as u8)<<1);
+    let values=[recovery_eligible(a,&frames,up,vel,spin) as u8 as f32,mask as f32,up.z,
+        frames[0].translation.z-frames[3].translation.z.min(frames[6].translation.z),vel.length(),spin,
+        a.agent.balancing() as u8 as f32,a.agent.fallen as u8 as f32];
+    unsafe{std::ptr::copy_nonoverlapping(values.as_ptr(),out,8)};8
+}
+
 pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     psanimate::gate(a);
     release_pose(a);
@@ -138,7 +163,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
         ||a.more.sit.is_some()||a.more.learned.is_some()||a.more.walk.is_some()||!a.more.leash.is_empty()
         ||a.agent.protection_native_task_busy();
     net.status=[0.0;12];net.status[10]=lock as u8 as f32;net.age+=dt;
-    a.agent.set_protection_targets([None;2]);
+    a.agent.set_protection_targets([None;2]);a.agent.set_protection_head(None);
     if !net.enabled||lock{
         // Do not issue stop messages or remove another owner's follows.
         net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
@@ -165,24 +190,14 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     // Distinguish a new landing/raised stance from a DBM failure on the same
     // support episode. Never repeatedly restart a balancer that chose to fall.
     let pelvis=frames[0].translation;
-    let foot_ok=|k:usize| {
-        let p=frames[k].translation;
-        a.agent.doll.recovery_foot_contact(k,p)
-            && pelvis.z-p.z>0.28
-            && (pelvis-p).with_z(0.0).length()<0.78
-    };
-    let recovery_support=(foot_ok(3)||foot_ok(6))&&up.z>0.58
-        && a.agent.doll.gone&((1u32<<1)|(1u32<<2)|(1u32<<4)|(1u32<<5)|(1u32<<12))==0
-        && velocity.with_z(0.0).length()<4.5 && velocity.z.abs()<7.5 && spin<5.0;
+    let recovery_support=recovery_eligible(a,&frames,up,velocity,spin);
     let balancing_now=a.agent.balancing()&&!a.agent.fallen;
     if net.was_balancing&&a.agent.fallen&&recovery_support{net.restore_latched=true;}
-    // No delay on the first attempt; only hysteresis for repeated failed
-    // attempts. A substantial posture change or real loss of foot contact
-    // allows a new catch, while ordinary foot contact chatter cannot.
-    if !feet || up.z<0.42 || pelvis.z-frames[3].translation.z.min(frames[6].translation.z)<0.22{
-        net.restore_supported+=dt;
-        if up.z<0.42||net.restore_supported>=0.08{net.restore_latched=false;}
-    }else{net.restore_supported=0.0;}
+    // Rearm on a physical episode transition, never elapsed time.
+    // Low posture or real loss of both foot manifolds opens a new catch.
+    if !feet || up.z<0.42 || pelvis.z-frames[3].translation.z.min(frames[6].translation.z)<0.22 {
+        net.restore_latched=false;
+    }
     if recovery_support&&a.agent.fallen&&!net.restore_latched {
         net.restore_latched=true;
         a.agent.body_balance_stop();a.agent.fallen=false;
@@ -216,6 +231,11 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
         net.hazard_status[1]=id as f32;net.hazard_status[2]=p[10];net.hazard_status[3]=p[11];net.hazard_status[4]=p[13];
         net.status[6]=output.hazardousness;net.status[7]=output.time_to_impact;
         shield_importance=output.shield;shield_direction=output.direction;
+        // Supplied HeadAvoid spatial separation / importance; original source
+        // default radius is 0.5m. Delirium neck effectors supply the actuator.
+        let (shift,avoid)=head_avoid(&mut net.head_avoid,frames[12].translation,target,normal,p[12].max(p[11]),0.5,dt);
+        a.agent.set_protection_head(Some(nm::ProtectionHead{gaze:target+object_velocity*0.5,velocity:object_velocity,
+            shift,look_weight:p[12].max(p[11]).clamp(0.0,1.0)*budget,avoid_weight:avoid*budget}));
         {
             for side in 0..2{
                 let (shoulder,elbow,hand)=if side==0{(14,15,16)}else{(18,19,20)};

@@ -57,13 +57,20 @@ def run(path, character=None, profile=None):
         for j in range(count):rows+=upright[j*7:j*7+7]+[0.0]*6
         data=(F*len(rows))(*rows)
         ok(fn('nm_agent_set_part_states',I,[P,V,I])(agent,data,count))
-        for i in range(180):ok(step(world,agents,1,1/60,1))
+        support=fn('nm_agent_support_status',I,[P,V,I]);v=(F*8)();first_support=None;first_recovery=None
+        for i in range(180):
+            ok(step(world,agents,1,1/60,1));ok(support(agent,v,8))
+            if v[0]>0.5 and first_support is None:first_support=i
+            if fallen(agent)==0 and balancing(agent)==1 and first_recovery is None:first_recovery=i
+        assert first_support is not None and first_recovery is not None
+        assert first_recovery<=first_support+1,(first_support,first_recovery)
         assert read(agent,frames,count)==count
         assert fallen(agent)==0 and balancing(agent)==1 and frames[2]>.65,'same-body supported recovery failed'
-        return {'same_agent_support_recovery':True,'physically_fallen_before':was_fallen,'fallen_after':fallen(agent),'balancing_after':balancing(agent),'pelvis_after':list(frames[:3]),'physics_frames':360+knock_frames}
+        return {'same_agent_support_recovery':True,'first_eligible_frame':first_support,'first_recovery_frame':first_recovery,'fixed_wait_frames':0,'physically_fallen_before':was_fallen,'fallen_after':fallen(agent),'balancing_after':balancing(agent),'pelvis_after':list(frames[:3]),'physics_frames':360+knock_frames}
     finally:
         fn('nm_agent_destroy',None,[P])(agent);fn('nm_world_destroy',None,[P])(world);fn('nm_build_destroy',None,[P])(build)
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser();ap.add_argument('sdk');ap.add_argument('--character');ap.add_argument('--profile');a=ap.parse_args()
     print(json.dumps(run(a.sdk,a.character,a.profile),indent=2))
+
