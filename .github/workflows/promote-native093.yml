@@ -12,14 +12,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      SDK_RUN: "47686313508"
-      SDK_COMMIT: f59a88f9224cfd78a01886e7d46db17f59009b41
+      SDK_RUN: "47721575943"
+      SDK_COMMIT: "fb2f8771c2499de9ff9b375f81d03943c96b1484"
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
-      - name: Verify selected CI run passed
+      - name: Verify selected build succeeded
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -33,54 +33,48 @@ jobs:
           assert r['repository']['full_name']==os.environ['GITHUB_REPOSITORY']
           PY
       - name: Verify tested source still matches main
-        run: |
-          git diff --exit-code "$SDK_COMMIT" HEAD -- SDK/source SDK/build-kit
+        run: git diff --exit-code "$SDK_COMMIT" HEAD -- SDK/source SDK/build-kit
       - uses: actions/download-artifact@v4
         with:
-          name: hazard-brace-animals-sdk
+          name: psanimate-stable-sdk
           path: native-sdk
-          run-id: 47686313508
+          run-id: 47721575943
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: hazard-brace-animals-windows-sdk
+          name: psanimate-stable-windows-sdk
           path: windows-sdk
-          run-id: 47686313508
+          run-id: 47721575943
           github-token: ${{ github.token }}
-      - name: Verify and publish the exact tested libraries
+      - name: Publish the exact tested libraries and reports
         run: |
           sha256sum --check native-sdk/SHA256SUMS
           python - <<'PY'
           from pathlib import Path
           import hashlib,json,os,shutil
-          sdk=Path('SDK');source=Path('native-sdk');windows=Path('windows-sdk')
-          for platform,src in [('android',source/'android/libdelirium_room.so'),('linux',source/'linux/libdelirium_room.so'),('windows',windows/'delirium_physics.dll')]:
-              dest=sdk/'bin'/platform/src.name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest)
-          validation=sdk/'validation';legacy=validation/'recovery';legacy.mkdir(exist_ok=True)
-          # Preserve the original Recovery reports with their original identity.
-          for p in list(validation.iterdir()):
-              if p.is_file() and p.name!='current-build.json':shutil.move(str(p),legacy/p.name)
-          dest=validation/'hazard-brace-animals';dest.mkdir(exist_ok=True)
-          for name in ['NATIVE093-PROVENANCE.json','native093-physics.json','support-recovery.json','protection-regression.json','hazard-animals.json']:
+          sdk=Path('SDK');source=Path('native-sdk')
+          for platform,src in [('android',source/'android/libdelirium_room.so'),('linux',source/'linux/libdelirium_room.so'),('windows',Path('windows-sdk/delirium_physics.dll'))]:
+              dst=sdk/'bin'/platform/src.name;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
+          dest=sdk/'validation/psanimate-stable';dest.mkdir(parents=True,exist_ok=True)
+          for name in ['NATIVE093-PROVENANCE.json','native093-physics.json','support-recovery.json','protection-regression.json','hazard-animals.json','psanimate-stable.json']:
               shutil.copy2(source/name,dest/name)
-          identity={'source_commit':os.environ['SDK_COMMIT'],'run_id':int(os.environ['SDK_RUN']),'milestone':'native-hazard-brace-animals','game_required':False,'number_mode':'provisional'}
-          (validation/'current-build.json').write_text(json.dumps(identity,indent=2)+'\n')
-          paths=sorted((sdk/'bin').rglob('*'));checks=[]
-          for p in paths:
-              if p.is_file():checks.append(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+str(p.relative_to(sdk)))
+          identity={'source_commit':os.environ['SDK_COMMIT'],'run_id':int(os.environ['SDK_RUN']),'milestone':'psanimate-stable','game_required':False,'number_mode':'provisional'}
+          (sdk/'validation/current-build.json').write_text(json.dumps(identity,indent=2)+'\n')
+          checks=[hashlib.sha256(p.read_bytes()).hexdigest()+'  '+str(p.relative_to(sdk)) for p in sorted((sdk/'bin').rglob('*')) if p.is_file()]
           (sdk/'SHA256SUMS').write_text('\n'.join(checks)+'\n')
           run='https://github.com/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+os.environ['SDK_RUN']
-          p=sdk/'README.md';s=p.read_text();start=s.index('The checked-in `bin/` libraries,');end=s.index('\n\n```sh',start)
-          s=s[:start]+f'The checked-in `bin/` libraries now match the tested native hazard/bracing/animal SDK from [run {os.environ["SDK_RUN"]}]({run}), source commit `{os.environ["SDK_COMMIT"]}`. Platform hashes are in `SHA256SUMS`; `validation/current-build.json` records the build identity. Original Recovery reports are retained in `validation/recovery/`. The complete new source and standalone artifacts are also available from that run. To compile locally:'+s[end:];p.write_text(s)
-          p=Path('README.md');s=p.read_text().replace('New APIs require the **hazard-brace-animals** workflow artifacts; the checked-in Recovery binaries retain their original identity.','The checked-in SDK libraries now include these APIs; their exact CI source and checksums are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.').replace('Current native source/build kit plus the separately identified three-platform Recovery binary archive.','Current native source/build kit and matching tested Android, Linux and Windows SDK libraries.');p.write_text(s)
-          p=Path('docs/NATIVE-HAZARD-BRACE-ANIMALS.md');s=p.read_text().replace('Existing `SDK/bin` libraries and original `SDK/validation` reports remain the separately identified Recovery archive until deliberately refreshed; use the new workflow artifacts for these new APIs.',f'The matching tested libraries are published in `SDK/bin`, with build identity in `SDK/validation/current-build.json` and checksums in `SDK/SHA256SUMS`. Original Recovery reports remain in `SDK/validation/recovery/`. [Download the standalone CI artifacts]({run}) for the complete prepared-source archive and reports.');p.write_text(s)
+          pending='The new APIs require the PSAnimateStable build; the previous published binary identity remains recorded until that build is promoted.'
+          p=sdk/'README.md';s=p.read_text().replace(pending,'The checked-in libraries include PSAnimateStable.')
+          start=s.index('The checked-in `bin/` libraries');end=s.index('\n\n```sh',start)
+          s=s[:start]+f'The checked-in `bin/` libraries match the tested PSAnimateStable SDK from [run {os.environ["SDK_RUN"]}]({run}), source commit `{os.environ["SDK_COMMIT"]}`. Hashes are in `SHA256SUMS`; build identity is in `validation/current-build.json`. Earlier milestone reports remain in their named folders. The standalone artifacts include the complete prepared source. To compile locally:'+s[end:];p.write_text(s)
+          p=Path('README.md');p.write_text(p.read_text().replace(pending,'The checked-in SDK libraries include PSAnimateStable; build identity and hashes are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.'))
           PY
       - name: Commit tested SDK milestone
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add SDK/bin SDK/validation SDK/SHA256SUMS SDK/README.md README.md docs/NATIVE-HAZARD-BRACE-ANIMALS.md
+          git add SDK/bin SDK/validation SDK/SHA256SUMS SDK/README.md README.md
           if ! git diff --cached --quiet; then
-            git commit -m "Publish tested hazard/bracing/animal SDK from run $SDK_RUN"
+            git commit -m "Publish tested PSAnimateStable SDK from run $SDK_RUN"
             git push origin HEAD:main
           fi
