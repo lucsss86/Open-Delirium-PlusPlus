@@ -98,7 +98,8 @@ pub struct NmAnimal { horse:Horse, units:Units, bank:f32 }
     let mut list=Vec::with_capacity(params.len());
     for (label,value) in params {
         let val=if let Some(v)=value.as_bool(){Val::Bool(v)}else if let Some(n)=value.as_i64().and_then(|n|i32::try_from(n).ok()){Val::Int(n)}else if let Some(n)=value.as_f64(){let f=n as f32;if !f.is_finite(){return fail(NM_E_ARG,"nonfinite animal parameter")};Val::Float(f)}else if let Some(v)=value.as_str(){Val::Name(v.to_owned())}else if let Some(v)=value.as_array(){if v.len()!=3{return fail(NM_E_ARG,"animal vector must have 3 elements")};let mut p=[0.0;3];for k in 0..3{let Some(n)=v[k].as_f64()else{return fail(NM_E_ARG,"invalid animal vector")};p[k]=n as f32;if !p[k].is_finite(){return fail(NM_E_ARG,"nonfinite animal vector")};}Val::Vec3(p)}else{return fail(NM_E_ARG,"unsupported animal parameter")};
-        list.push(SentParam{hash:joaat(label),label:label.clone(),val});
+        let param_hash=if hash==0xe35a5d1a{match label.to_ascii_lowercase().as_str(){"limb"=>0x4e70182d,"kind"=>0x3165b05d,"dir"=>0x34df9828,"min"=>0xfe30e6f3,"max"=>0x606068c4,"a38"=>0x7fb46a89,"a3c"=>0xd2e95bdb,_=>joaat(label)}}else{label.strip_prefix("0x").and_then(|s|u32::from_str_radix(s,16).ok()).unwrap_or_else(||joaat(label))};
+        list.push(SentParam{hash:param_hash,label:label.clone(),val});
     }
     if hash==0xe35a5d1a {
         let Some(limb)=params.get("limb").and_then(|v|v.as_u64())else{return fail(NM_E_ARG,"limb limit requires integer limb")};
@@ -168,4 +169,34 @@ mod original_tests {
         let h=Horse::new(rdr2frag::BUILT_IN_XML,f,Vec3::ZERO,0.0).unwrap();
         assert!(h.build.parts.len()>20);
     }
+}
+
+/// Uses the original room alias/parameter mapper to preview or explicitly
+/// dispatch an upstream humanoid task profile. Unsupported items are reported;
+/// this does not claim that every RDR2 message has a native implementation.
+#[unsafe(no_mangle)] pub unsafe extern "C" fn nm_upstream_humanoid_task(a:*mut NmAgent,w:*const NmWorld,selector:*const c_char,apply:i32,out:*mut c_char,len:i32)->i32{
+    use delirium::animals::gametask::{selects,merge,port_message,line};
+    let Some(selector)=(unsafe{text(selector)})else{return fail(NM_E_ARG,"invalid task selector")};
+    if selector.len()>256||!selector.contains('/')||!(0..=1).contains(&apply){return fail(NM_E_ARG,"provide task/set selector and apply 0 or 1")}
+    if apply==1&&(a.is_null()||w.is_null()||out.is_null()||len<=0){return fail(NM_E_ARG,"apply requires agent, world and report buffer")}
+    let Some(all)=upstream_task_sets()else{return fail(NM_E_STATE,"original task XML failed to parse")};
+    let selected:Vec<_>=all.iter().filter(|s|selects(selector,&s.path)).collect();
+    if selected.is_empty(){return fail(NM_E_MESSAGE,"original task set not found")}
+    let mut rows=Vec::new();
+    for m in merge(selected){
+        if let Some(port)=port_message(m.hash){
+            let (command,unmapped)=line(&m,port);
+            let result=if apply==1{
+                match std::ffi::CString::new(command.as_str()){
+                    Ok(c)=>Some(unsafe{nm_msg_send_text(a,w,c.as_ptr())}),
+                    Err(_)=>Some(NM_E_ARG),
+                }
+            }else{None};
+            rows.push(serde_json::json!({"upstream":m.label,"native":port.name,"command":command,"unmapped":unmapped,"result":result}));
+        }else{
+            rows.push(serde_json::json!({"upstream":m.label,"hash":format!("{:08x}",m.hash),"native":null,"unsupported":true}));
+        }
+    }
+    let report=serde_json::json!({"selector":selector,"apply":apply==1,"messages":rows}).to_string();
+    unsafe{put(&report,out,len)}
 }
