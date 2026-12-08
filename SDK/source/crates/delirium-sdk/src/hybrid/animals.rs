@@ -110,3 +110,62 @@ pub struct NmAnimal { horse:Horse, units:Units, bank:f32 }
     let items=list.len();let messages=[SentMessage{hash,label:name.to_owned(),params:list,task_side:false,force:false,reset:false,other:vec![],items}];
     let status=a.horse.task(&messages).join("\n");unsafe{put(&status,out,len)}
 }
+
+
+const UPSTREAM_HORSE_FRAGMENT: &str = include_str!("../../../delirium-room/src/horse_body/horse_frag.txt");
+const UPSTREAM_TASK_XML: &str = include_str!("../../../delirium-room/src/horse_body/physicstasks.xml");
+
+fn upstream_task_sets() -> Option<&'static [delirium::animals::gametask::Set]> {
+    static SETS: std::sync::OnceLock<Option<Vec<delirium::animals::gametask::Set>>> = std::sync::OnceLock::new();
+    SETS.get_or_init(||delirium::animals::gametask::sets(UPSTREAM_TASK_XML)).as_deref()
+}
+fn original_task_messages(sel:&str)->Option<Vec<delirium::animals::gametask::SentMessage>> {
+    use delirium::animals::gametask::{selects,merge};
+    let want=if sel.contains('/') {sel.to_owned()}else{format!("CTaskNMQuadruped/{sel}")};
+    let selected=upstream_task_sets()?.iter().filter(|s|selects(&want,&s.path)).take(1).collect::<Vec<_>>();
+    if selected.is_empty(){None}else{Some(merge(selected))}
+}
+/// The exact bundled upstream task profile; uses the original room selection
+/// and merge behavior, with no RDR2 executable or archive required.
+#[unsafe(no_mangle)] pub unsafe extern "C" fn nm_animal_apply_upstream_task(a:*mut NmAnimal,selector:*const c_char,out:*mut c_char,len:i32)->i32 {
+    let Some(a)=(unsafe{a.as_mut()})else{return fail(NM_E_ARG,"null animal")};
+    let Some(selector)=(unsafe{text(selector)})else{return fail(NM_E_ARG,"invalid selector")};
+    if selector.len()>256{return fail(NM_E_ARG,"selector too long")}
+    let Some(messages)=original_task_messages(selector)else{return fail(NM_E_MESSAGE,"upstream animal task set not found")};
+    let status=a.horse.task(&messages).join("\n");
+    unsafe{put(&status,out,len)}
+}
+/// Original no-game horse body (index -1), or original farm fixtures (0..6).
+/// Initializes the existing RDR2 controller with its bundled stand profile.
+#[unsafe(no_mangle)] pub unsafe extern "C" fn nm_animal_create_upstream(w:*const NmWorld,index:i32,position:*const f32,facing:f32)->*mut NmAnimal {
+    let Some(w)=(unsafe{w.as_ref()})else{fail(NM_E_ARG,"null world");return std::ptr::null_mut()};
+    let Some(fragment)=(if index==-1{Some(UPSTREAM_HORSE_FRAGMENT)}else{rdr2frag::ANIMALS.get(index as usize).map(|a|a.1)})else{fail(NM_E_ARG,"invalid animal index");return std::ptr::null_mut()};
+    if position.is_null()||!facing.is_finite(){fail(NM_E_ARG,"invalid animal pose");return std::ptr::null_mut()}
+    let p=unsafe{std::slice::from_raw_parts(position,3)};
+    if !p.iter().all(|v|v.is_finite()){fail(NM_E_ARG,"invalid position");return std::ptr::null_mut()}
+    let Some(messages)=original_task_messages("stand")else{fail(NM_E_STATE,"missing original stand task");return std::ptr::null_mut()};
+    match rdr2frag::Frag::from_text(fragment).and_then(|f|Horse::new(rdr2frag::BUILT_IN_XML,f,Vec3::from_slice(p)/w.2.len(),facing)) {
+        Ok(mut horse)=>{
+            horse.animal=index.max(0) as usize;
+            horse.body=if index==-1{1}else{index as usize+2};
+            if index==0{horse.leg_cap=2.0;}if index==4{horse.leg_cap=3.0;}
+            horse.rdr2=true;horse.hold=false;
+            horse.task(&messages);
+            Box::into_raw(Box::new(NmAnimal{horse,units:w.2,bank:0.0}))
+        }
+        Err(e)=>{fail(NM_E_STATE,e);std::ptr::null_mut()}
+    }
+}
+#[cfg(test)]
+mod original_tests {
+    use super::*;
+    #[test] fn bundled_original_stand(){
+        let m=original_task_messages("stand").expect("original stand set");
+        assert!(m.iter().any(|m|m.hash==delirium::animals::gametask::joaat("quadrupedbase")));
+    }
+    #[test] fn bundled_original_horse_constructs(){
+        let f=rdr2frag::Frag::from_text(UPSTREAM_HORSE_FRAGMENT).unwrap();
+        let h=Horse::new(rdr2frag::BUILT_IN_XML,f,Vec3::ZERO,0.0).unwrap();
+        assert!(h.build.parts.len()>20);
+    }
+}
