@@ -358,3 +358,165 @@ mod no_game_tests {
         assert!(matches!(m[0].params[0].val,Val::Float(v) if v==12.0));
     }
 }
+
+use crate::msg::{Kind, Message};
+mod upstream_names { include!("../../../delirium-room/src/own_names.rs"); }
+pub fn shot_sets(weapon: &str, hit: ShotHit, kill: bool) -> Vec<String> {
+    let mut v = vec!["Base".to_string(), weapon.to_string()];
+    match hit {
+        ShotHit::Front => {}
+        ShotHit::Back => v.push("3a2fb9af".into()),
+        ShotHit::Leg => v.extend(["cd34be4d".to_string(), "staggerfall".to_string()]),
+        ShotHit::Head => v.push("HeadShot".into()),
+        ShotHit::Neck => v.push("0ea0c262".into()),
+        ShotHit::Arm => v.push("ArmShot".into()),
+        ShotHit::Hand => v.push("3eb0c6ba".into()),
+    }
+    if kill {
+        v.push("FatallyInjured".into());
+    }
+    v
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum ShotHit {
+    Front,
+    Back,
+    Leg,
+    Head,
+    Neck,
+    Arm,
+    Hand,
+}
+
+pub fn gate_modules(merged: Vec<SentMessage>, hit: ShotHit, part: usize) -> Vec<SentMessage> {
+    let flag = |m: &SentMessage, n: &str| m.params.iter().any(|p| p.hash == joaat(n) && matches!(p.val, Val::Bool(true)));
+    let shot = merged.iter().find(|m| m.hash == joaat("shot"));
+    let (allow_leg, allow_arm) = (shot.is_some_and(|s| flag(s, "allowInjuredLeg")), shot.is_some_and(|s| flag(s, "allowInjuredArm")));
+    let (leg, arm) = (matches!(part, 1..=6), matches!(part, 13..=20));
+    merged.into_iter().filter(|m| {
+        let h = m.hash;
+        let is = |n: &str| h == joaat(n);
+        if is("shotsnap") {
+            flag(m, "snap")
+        } else if is("shotinguts") {
+            flag(m, "shotInGuts") && std::env::var_os("RDR2_SHOT_GUTS").is_some()
+        } else if is("shotfrombehind") {
+            flag(m, "shotFromBehind") && hit == ShotHit::Back
+        } else if is("shotspin") {
+            flag(m, "shotspin") || m.params.iter().any(|p| spine_limit(p.hash))
+        } else if is("shotfalltoknees") {
+            flag(m, "FallToKnees")
+        } else if is("configureshotinjuredleg") {
+            allow_leg && leg
+        } else if is("configureshotinjuredarm") {
+            allow_arm && arm
+        } else {
+            true
+        }
+    }).map(|mut m| {
+        if m.hash == joaat("shotspin") && !flag(&m, "shotspin") {
+            m.params.retain(|p| spine_limit(p.hash));
+            m.params.push(SentParam { hash: joaat("start"), label: "start".into(), val: Val::Bool(true) });
+            m.params.push(SentParam { hash: joaat("shotSpin"), label: "shotSpin".into(), val: Val::Bool(false) });
+        }
+        m
+    }).collect()
+}
+
+fn spine_limit(hash: u32) -> bool {
+    ["spinelean1limit", "spinelean2limit", "spinetwistlimit", "torqueexaggeratejumplimit"].iter().any(|n| joaat(n) == hash)
+}
+
+pub fn shot_set<'a>(all: &'a [Set], id: &str) -> Option<&'a Set> {
+    let want = u32::from_str_radix(id, 16).ok().filter(|_| id.len() == 8).unwrap_or_else(|| joaat(id));
+    all.iter().find(|s| {
+        s.path.first().is_some_and(|o| hash_of(o) == Some(joaat("CTaskNMShot")) || o.eq_ignore_ascii_case("CTaskNMShot") || hash_of(o) == Some(0xC9CD39F1))
+            && s.path.last().is_some_and(|l| name_hash(l) == want)
+    })
+}
+
+fn shot_block(hash: u32) -> bool {
+    ["shotconfigurearms", "shotshockspin", "shotheadlook"].iter().any(|n| joaat(n) == hash)
+}
+
+fn core_message(hash: u32) -> bool {
+    ["configuresoftlimit", "setfrictionscale", "setmusclestiffness", "setcharacterstrength", "configurebullets", "configurebulletsextra", "setopposegravity", "setcharacterunderwater",
+     "configurelimits", "configureconstraints", "softkey", "configureselfavoidance", "shotnewbullet", "setcharactercollisions", "setcharacterdamping"].iter().any(|n| joaat(n) == hash) || hash == 0xb7960dec || hash == 0xe35a5d1a
+}
+
+pub fn port_message(hash: u32) -> Option<&'static Message> {
+    let alias = [("sit", "rdr2Sit"), ("configurebolas", "rdr2Bolas"), ("configureshotinjuredleg", "shotInjuredLeg"), ("configureshotinjuredarm", "shotInjuredArm"),
+                 ("shotconfigurearms", "shot"), ("shotshockspin", "shot"), ("shotheadlook", "shot"), ("configurebulletsextra", "configureBullets"),];
+    let name = alias.iter().find(|a| joaat(a.0) == hash).map(|a| a.1).or(match hash { 0xb7960dec => Some("spinLimit"), 0xe35a5d1a => Some("quadLimbLimit"), _ => None });
+    let all = || crate::msg::MESSAGES.iter().chain(crate::extras::messages());
+    match name {
+        Some(n) => all().find(|m| m.name == n),
+        None => all().find(|m| joaat(m.name) == hash),
+    }
+}
+
+pub fn line(m: &SentMessage, port: &Message) -> (String, Vec<String>) {
+    let mut s = port.name.to_string();
+    let mut left = m.other.clone();
+    let (block, core) = (shot_block(m.hash), core_message(m.hash));
+    if core {
+        s += " start=true";
+        let start = m.params.iter().find(|p| p.hash == joaat("start")).and_then(|p| if let Val::Bool(b) = p.val { Some(b) } else { None });
+        if start == Some(false) && port.params.iter().any(|x| x.name == "on") {
+            s += " on=false";
+        }
+        if start == Some(true) && port.params.iter().any(|x| x.name == "fresh") {
+            s += " fresh=true";
+        }
+        if m.hash == joaat("configurebulletsextra") {
+            s += " extra=true";
+        }
+    }
+    for p in &m.params {
+        if p.hash == joaat("start") {
+            if let (Val::Bool(b), false, false) = (&p.val, block, core) {
+                s += &format!(" start={b}");
+            }
+            continue;
+        }
+        let own = [(0xa7180f98u32, "clamp"), (0x2bc0e7e9, "flatterSwingFeetRun"), (0xc5ebfd7b, "avoidFootWidthB"), (0x428c2b6f, "turnLiftFeet"), (0xcfe51361, "turnLiftFeetVariance"),
+                   (0x96c82edf, "minLegTwistVariance"), (0x5831d084, "maxLegTwistVariance"), (0x747a3a5c, "slopePelvisBlend"), (0xa81569cc, "slopeDrop2"), (0xbcda0e93, "slopeDrop1"),
+                   (0x47e73885, "maxStillTime"), (0x9de396e2, "spineBlendPose"), (0xae9bb2a3, "kTime"), (0x9be8054b, "spineLeanGain"), (0xcb0eb739, "armFriction")];
+        let wanted = own.iter().find(|o| o.0 == p.hash).map(|o| o.1).or_else(|| upstream_names::OWN.iter().find(|o| o.0 == p.hash && port.params.iter().any(|x| x.name == o.1)).map(|o| o.1)).map_or(p.hash, joaat);
+        if ["snap", "shotinguts", "shotfrombehind", "shotspin", "falltoknees"].iter().any(|n| joaat(n) == p.hash) && m.hash != joaat("shot") {
+            if m.hash == joaat("shotspin") && p.hash == joaat("shotspin") && matches!(p.val, Val::Bool(false)) {
+                s += " shotSpin=false";
+            }
+            continue;
+        }
+        let by_hash = format!("?{:08x}", p.hash);
+        let Some(prm) = port.params.iter().find(|x| joaat(x.name) == wanted || x.name == by_hash) else {
+            left.push(format!("{} (no such parameter)", p.label));
+            continue;
+        };
+        let txt = match (&p.val, prm.kind) {
+            (Val::Bool(b), Kind::Bool) => b.to_string(),
+            (Val::Bool(b), Kind::Int) => (*b as i32).to_string(),
+            (Val::Bool(b), Kind::Float) => (*b as i32).to_string(),
+            (Val::Float(x), Kind::Float) => x.to_string(),
+            (Val::Float(x), Kind::Int) => (*x as i32).to_string(),
+            (Val::Int(i), Kind::Int) => i.to_string(),
+            (Val::Int(i), Kind::Float) => (*i as f32).to_string(),
+            (Val::Int(i), Kind::Bool) => (*i != 0).to_string(),
+            (Val::Vec3(v), Kind::Vec3) => format!("{},{},{}", v[0], v[1], v[2]),
+            (Val::Name(n), Kind::Str) => match hash_of(n) {
+                Some(h) => match ["fb", "ub", "lb", "us", "un", "uk", "ua", "ul", "ur", "uc", "uw", "ll", "lr", "la", "ra", "ls", "rs"].iter().find(|w| joaat(w) == h) {
+                    Some(w) => w.to_string(),
+                    None => { left.push(format!("{} = {n} (a name not known here)", p.label)); continue; }
+                },
+                None => n.clone(),
+            },
+            (Val::Name(n), _) => { left.push(format!("{} = {n} (held by hash)", p.label)); continue; }
+            _ => { left.push(format!("{} (another type here)", p.label)); continue; }
+        };
+        s += &format!(" {}={txt}", prm.name);
+    }
+    (s, left)
+}
+
