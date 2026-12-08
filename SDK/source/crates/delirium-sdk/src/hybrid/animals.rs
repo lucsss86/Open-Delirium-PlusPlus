@@ -69,3 +69,44 @@ pub struct NmAnimal { horse:Horse, units:Units, bank:f32 }
 #[unsafe(no_mangle)] pub unsafe extern "C" fn nm_animal_state(a:*const NmAnimal,buf:*mut c_char,len:i32)->i32{
     let Some(a)=(unsafe{a.as_ref()})else{return fail(NM_E_ARG,"null animal")};unsafe{put(&a.horse.state(),buf,len)}
 }
+
+
+#[unsafe(no_mangle)] pub unsafe extern "C" fn nm_animal_move(a:*mut NmAnimal,x:f32,y:f32)->i32{
+    let Some(a)=(unsafe{a.as_mut()})else{return fail(NM_E_ARG,"null animal")};
+    if !x.is_finite()||!y.is_finite(){return fail(NM_E_ARG,"invalid animal movement")}
+    let mut v=Vec3::new(x,y,0.0);let n=v.length();if !n.is_finite(){return fail(NM_E_ARG,"animal movement overflow")};if n>1.0{v/=n;}
+    a.horse.walk=if a.horse.dead{Vec3::ZERO}else{v};0
+}
+#[unsafe(no_mangle)] pub unsafe extern "C" fn nm_animal_part_info(a:*const NmAnimal,k:i32,out:*mut f32,len:i32)->i32{
+    let Some(a)=(unsafe{a.as_ref()})else{return fail(NM_E_ARG,"null animal")};
+    if k<0||out.is_null()||len<4{return fail(NM_E_ARG,"animal part info requires 4 floats")}
+    let Some(p)=a.horse.build.parts.get(k as usize)else{return fail(NM_E_ARG,"invalid animal part")};
+    let row=[a.horse.doll.part_mass(k as usize)*a.units.mass(),p.radius*a.units.len(),p.half*a.units.len(),p.parent.map_or(-1.0,|k|k as f32)];
+    unsafe{std::ptr::copy_nonoverlapping(row.as_ptr(),out,4)};4
+}
+/// Expose existing reconstructed animal task handlers, not original game code.
+#[unsafe(no_mangle)] pub unsafe extern "C" fn nm_animal_task_json(a:*mut NmAnimal,json:*const c_char,out:*mut c_char,len:i32)->i32{
+    use delirium::animals::gametask::{joaat,SentMessage,SentParam,Val};
+    let Some(a)=(unsafe{a.as_mut()})else{return fail(NM_E_ARG,"null animal")};
+    let Some(json)=(unsafe{text(json)})else{return fail(NM_E_ARG,"null animal task")};
+    if json.len()>16384{return fail(NM_E_ARG,"animal task too large")}
+    let Ok(value)=serde_json::from_str::<serde_json::Value>(json)else{return fail(NM_E_PARSE,"invalid animal task JSON")};
+    let Some(name)=value.get("message").and_then(|v|v.as_str())else{return fail(NM_E_ARG,"missing animal message")};
+    let hash=match name.to_ascii_lowercase().as_str(){"quadrupedbase"=>joaat(name),"quadlimblimit"=>0xe35a5d1a,"setopposegravity"|"stayupright"=>joaat(name),_=>return fail(NM_E_MESSAGE,"animal message not implemented")};
+    let Some(params)=value.get("params").and_then(|v|v.as_object())else{return fail(NM_E_ARG,"missing animal params")};
+    if params.len()>96{return fail(NM_E_ARG,"too many animal params")}
+    let mut list=Vec::with_capacity(params.len());
+    for (label,value) in params {
+        let val=if let Some(v)=value.as_bool(){Val::Bool(v)}else if let Some(n)=value.as_i64().and_then(|n|i32::try_from(n).ok()){Val::Int(n)}else if let Some(n)=value.as_f64(){let f=n as f32;if !f.is_finite(){return fail(NM_E_ARG,"nonfinite animal parameter")};Val::Float(f)}else if let Some(v)=value.as_str(){Val::Name(v.to_owned())}else if let Some(v)=value.as_array(){if v.len()!=3{return fail(NM_E_ARG,"animal vector must have 3 elements")};let mut p=[0.0;3];for k in 0..3{let Some(n)=v[k].as_f64()else{return fail(NM_E_ARG,"invalid animal vector")};p[k]=n as f32;if !p[k].is_finite(){return fail(NM_E_ARG,"nonfinite animal vector")};}Val::Vec3(p)}else{return fail(NM_E_ARG,"unsupported animal parameter")};
+        list.push(SentParam{hash:joaat(label),label:label.clone(),val});
+    }
+    if hash==0xe35a5d1a {
+        let Some(limb)=params.get("limb").and_then(|v|v.as_u64())else{return fail(NM_E_ARG,"limb limit requires integer limb")};
+        if limb>3{return fail(NM_E_ARG,"animal limb index must be 0..3")}
+        let lo=params.get("min").and_then(|v|v.as_f64()).unwrap_or(-std::f64::consts::PI);
+        let hi=params.get("max").and_then(|v|v.as_f64()).unwrap_or(std::f64::consts::PI);
+        if lo>hi||lo< -std::f64::consts::TAU||hi>std::f64::consts::TAU{return fail(NM_E_ARG,"invalid animal limb range")}
+    }
+    let items=list.len();let messages=[SentMessage{hash,label:name.to_owned(),params:list,task_side:false,force:false,reset:false,other:vec![],items}];
+    let status=a.horse.task(&messages).join("\n");unsafe{put(&status,out,len)}
+}
