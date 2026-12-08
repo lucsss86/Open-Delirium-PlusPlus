@@ -5778,9 +5778,7 @@ fn par_cores() -> usize {
     if ONE_CORE.get() {
         return 1;
     }
-    #[cfg(not(test))]
-    let single = false;
-    if single { 1 } else { pool().thread_num() }
+    pool().thread_num()
 }
 
 pub(crate) fn par_each<T: Send>(items: &mut [T], f: impl Fn(&mut T) + Sync) {
@@ -5797,9 +5795,9 @@ pub(crate) fn par_each<T: Send>(items: &mut [T], f: impl Fn(&mut T) + Sync) {
 fn par_each_keeps_a_replay_on_its_thread() {
     let me = std::thread::current().id();
     let mut items = vec![None; 12];
-    GAME_ORDER.with(|g| *g.borrow_mut() = Some(vec![]));
+    let was = ONE_CORE.replace(true);
     par_each(&mut items, |t| *t = Some(std::thread::current().id()));
-    GAME_ORDER.with(|g| *g.borrow_mut() = None);
+    ONE_CORE.set(was);
     assert!(items.iter().all(|t| *t == Some(me)));
 }
 
