@@ -22,6 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
+          cargo test --locked -p delirium --lib animals::gametask::no_game_tests
           cargo test --locked -p delirium-sdk --features hybrid --lib
           cargo test --locked -p delirium-sdk --features hybrid --test hazard --test psanimate --test bodyturn
           cargo build --locked -p delirium-sdk --features hybrid --release
@@ -37,7 +38,7 @@ jobs:
           python ports/native093/test_bodyturn.py "$LIB"
           python ports/native093/test_turn_footing.py "$LIB"
           nm -D "$LIB" | grep -E ' nm_agent_appendage_drives$'
-          for symbol in nm_animal_move nm_animal_part_info nm_animal_task_json; do
+          for symbol in nm_animal_move nm_animal_part_info nm_animal_task_json nm_animal_create_upstream nm_animal_apply_upstream_task; do
             nm -D "$LIB" | grep " $symbol$"
           done
       - name: Android ARM64 release
