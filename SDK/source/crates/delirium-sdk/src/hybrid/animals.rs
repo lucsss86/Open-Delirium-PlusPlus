@@ -165,6 +165,8 @@ mod original_tests {
         assert!(m.iter().any(|m|m.hash==delirium::animals::gametask::joaat("quadrupedbase")));
     }
     #[test] fn bundled_original_horse_constructs(){
+        // Standalone tests must initialize the same number profile as SDK hosts.
+        delirium_data::kv::unlock_own(None).expect("initialize no-game physics constants");
         let f=rdr2frag::Frag::from_text(UPSTREAM_HORSE_FRAGMENT).unwrap();
         let h=Horse::new(rdr2frag::BUILT_IN_XML,f,Vec3::ZERO,0.0).unwrap();
         assert!(h.build.parts.len()>20);
