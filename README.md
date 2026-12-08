@@ -6,12 +6,20 @@ Open Delirium++ is a standalone, modified edition of [PVCPC's Delirium Physics](
 
 Homer doesn't need a pre-baked animation to react to a push. His muscles, joints, physical contacts and balance controller work together at runtime.
 
-<p align="center">
-  <img src="docs/showcase/placement.webp" alt="Native object awareness and arm protection" width="48%">
-  <img src="docs/showcase/reactions.webp" alt="Native physical reactions" width="48%">
-</p>
+## Fred in Delirium Sandbox
 
-*Native SDK showcases from earlier checkpoints. These are actual solver recordings, not a claim of exact GTA IV parity.*
+<p align="center">
+  <img src="docs/showcase/balance.webp" alt="Fred reacting to a physical push" width="48%">
+  <img src="docs/showcase/object-brace.webp" alt="Fred and a moving heavy block" width="48%">
+</p>
+<p align="center"><b>Physical balance and push test</b> · <b>Moving-object contact test</b></p>
+
+<p align="center">
+  <img src="docs/showcase/shot.webp" alt="Fred's native shot reaction" width="60%">
+</p>
+<p align="center"><b>Native shot reaction</b></p>
+
+Actual Delirium Sandbox gameplay tests, captured directly from Godot 4.7.2's 3D viewport with no HUD. All three use Euphoria Fred in #5C78C4 with the same material on his eyes and body, driven by the native 0.9.3 SDK. [Test setup and validation](docs/showcase/README.md).
 
 ## No GTA IV required
 
@@ -42,13 +50,6 @@ Delirium's reconstructed DynamicBalancer, BodyBalance, BraceForImpact, Shot, Hig
 - **BodyTurn:** optional physical heading control, native corrective turn steps and upper-body steering.
 - **PSAnimateStable:** procedural muscular animation with adaptive, balancer-priority and developer-controlled ownership.
 - **Native SDK controls:** additional APIs for support, hazard status, protection, animation and turning, plus reusable experimental quadruped modules.
-
-<p align="center">
-  <img src="docs/showcase/ownership.webp" alt="Behaviour ownership showcase" width="48%">
-  <img src="docs/showcase/recovery.webp" alt="Assisted recovery test" width="48%">
-</p>
-
-The recovery showcase uses external upright placement as test setup; it is not autonomous get-up footage.
 
 ## How it works
 
