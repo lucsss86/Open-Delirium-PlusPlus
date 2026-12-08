@@ -5,6 +5,7 @@ use protection::*;
 use delirium::hazard as hz;
 mod animals;
 mod psanimate;
+mod appendages;
 mod bodyturn;
 #[unsafe(no_mangle)] pub extern "C" fn nm_core_version()->i32{903}
 #[unsafe(no_mangle)] pub extern "C" fn nm_number_schema()->i32{1107}
