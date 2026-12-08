@@ -27,7 +27,7 @@ jobs:
       - name: Stage canonical root workspace
         run: |
           mkdir -p /tmp/delirium093
-          git archive HEAD .cargo Cargo.toml Cargo.lock crates vendor getup.net walk.net NATIVE093-PROVENANCE.json LICENSE CREDITS.md CHANGELOG.md README.md | tar -x -C /tmp/delirium093
+          git -C ../.. archive HEAD .cargo Cargo.toml Cargo.lock crates vendor getup.net walk.net NATIVE093-PROVENANCE.json LICENSE CREDITS.md CHANGELOG.md README.md docs/UPSTREAM-LICENSE docs/UPSTREAM-CREDITS.md | tar -x -C /tmp/delirium093
       - uses: actions/cache@v4
         with:
           path: |
@@ -84,7 +84,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p native093-build
-          git archive HEAD .cargo Cargo.toml Cargo.lock crates vendor getup.net walk.net NATIVE093-PROVENANCE.json LICENSE CREDITS.md CHANGELOG.md README.md | tar -x -C native093-build
+          git -C ../.. archive HEAD .cargo Cargo.toml Cargo.lock crates vendor getup.net walk.net NATIVE093-PROVENANCE.json LICENSE CREDITS.md CHANGELOG.md README.md docs/UPSTREAM-LICENSE docs/UPSTREAM-CREDITS.md | tar -x -C native093-build
           cargo build --locked --manifest-path native093-build/Cargo.toml -p delirium-sdk --features hybrid --release
           python ports/native093/test_native.py native093-build/target/release/delirium_physics.dll
           python ports/native093/test_hazard_animals.py native093-build/target/release/delirium_physics.dll
