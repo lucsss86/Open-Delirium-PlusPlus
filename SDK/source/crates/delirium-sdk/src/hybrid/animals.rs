@@ -147,7 +147,7 @@ fn original_task_messages(sel:&str)->Option<Vec<delirium::animals::gametask::Sen
     match rdr2frag::Frag::from_text(fragment).and_then(|f|Horse::new(rdr2frag::BUILT_IN_XML,f,Vec3::from_slice(p)/w.2.len(),facing)) {
         Ok(mut horse)=>{
             horse.animal=index.max(0) as usize;
-            horse.body=if index==-1{1}else{index as usize+2};
+            horse.body=if index==-1{1}else{index as u8+2};
             if index==0{horse.leg_cap=2.0;}if index==4{horse.leg_cap=3.0;}
             horse.rdr2=true;horse.hold=false;
             horse.task(&messages);
