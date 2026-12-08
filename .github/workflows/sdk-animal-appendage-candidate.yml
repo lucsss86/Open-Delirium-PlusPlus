@@ -1,0 +1,93 @@
+name: No-game SDK - animal and appendage candidate
+on:
+  push:
+    branches: [sdk-animal-appendage-candidate]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+jobs:
+  linux-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-linux-android
+      - name: Test and build no-game SDK
+        working-directory: SDK/source
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cargo test --locked -p delirium-sdk --features hybrid --lib
+          cargo test --locked -p delirium-sdk --features hybrid --test hazard --test psanimate --test bodyturn
+          cargo build --locked -p delirium-sdk --features hybrid --release
+      - name: Verify existing no-game behavior API
+        shell: bash
+        working-directory: SDK/build-kit
+        run: |
+          set -euxo pipefail
+          LIB=../source/target/release/libdelirium_physics.so
+          python ports/native093/test_native.py "$LIB"
+          python ports/native093/test_hazard_animals.py "$LIB"
+          python ports/native093/test_psanimate.py "$LIB"
+          python ports/native093/test_bodyturn.py "$LIB"
+          python ports/native093/test_turn_footing.py "$LIB"
+          nm -D "$LIB" | grep -E ' nm_agent_appendage_drives$'
+          for symbol in nm_animal_move nm_animal_part_info nm_animal_task_json; do
+            nm -D "$LIB" | grep " $symbol$"
+          done
+      - name: Android ARM64 release
+        working-directory: SDK/source
+        shell: bash
+        run: |
+          set -euxo pipefail
+          NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then NDK="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"; fi
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/aarch64-linux-android26-clang"
+          export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+          export AR_aarch64_linux_android="$TC/llvm-ar"
+          cargo build --locked -p delirium-sdk --features hybrid --release --target aarch64-linux-android
+          mkdir -p ../../sdk-candidate/linux ../../sdk-candidate/android ../../sdk-candidate/include
+          cp target/release/libdelirium_physics.so ../../sdk-candidate/linux/libdelirium_room.so
+          cp target/aarch64-linux-android/release/libdelirium_physics.so ../../sdk-candidate/android/libdelirium_room.so
+          "$TC/llvm-strip" --strip-debug ../../sdk-candidate/android/libdelirium_room.so
+          cp crates/delirium-sdk/include/* ../../sdk-candidate/include/
+          (cd ../../sdk-candidate && sha256sum linux/* android/* > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: animal-appendage-linux-android
+          path: sdk-candidate/
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+      - name: Build Windows no-game SDK
+        working-directory: SDK/source
+        shell: bash
+        run: |
+          cargo build --locked -p delirium-sdk --features hybrid --release
+      - name: Verify existing APIs
+        working-directory: SDK/build-kit
+        shell: bash
+        run: |
+          set -euxo pipefail
+          LIB=../source/target/release/delirium_physics.dll
+          python ports/native093/test_native.py "$LIB"
+          python ports/native093/test_hazard_animals.py "$LIB"
+          python ports/native093/test_psanimate.py "$LIB"
+          python ports/native093/test_bodyturn.py "$LIB"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: animal-appendage-windows
+          path: SDK/source/target/release/delirium_physics.dll
+          if-no-files-found: error
