@@ -37,6 +37,8 @@ NM_API int32_t nm_animal_part_info(const NmAnimal*, int32_t part, float* out, in
 /* Original bundled 0.9.3 body (-1) or farm fixture (0..6), with stand profile. */
 NM_API NmAnimal* nm_animal_create_upstream(const NmWorld*, int32_t index, const float* position, float facing);
 NM_API int32_t nm_animal_apply_upstream_task(NmAnimal*, const char* selector, char* out, int32_t capacity);
+/* Preview (apply=0) or dispatch (apply=1); JSON report of unsupported messages. */
+NM_API int32_t nm_upstream_humanoid_task(NmAgent*, const NmWorld*, const char* selector, int32_t apply, char* out, int32_t capacity);
 NM_API int32_t nm_animal_task_json(NmAnimal*, const char* json, char* out, int32_t capacity);
 
 /* PSAnimateStable: optional authored muscle-drive layer. */
