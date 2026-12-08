@@ -1,103 +1,120 @@
-# Open Delirium++ — Native 0.9.3
+# Open Delirium++
 
-**Native footing and V22 sandbox integration:** turn steps through DBM, timer-free support recovery, PSAnimateStable physical arms, native hazard head avoidance, and player tool freelook. [Implementation, evidence and remaining gaps](docs/NativeFootingStable.md).
+**Real-time active ragdolls, without a GTA IV installation.**
 
-**BodyTurn** adds optional physical whole-body and upper-body steering for standing and locomotion integration. [Controls, actuator details and limits](docs/BodyTurn.md). The checked-in SDK libraries include BodyTurn and PSAnimateStable; build identity and hashes are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.
+Open Delirium++ is a standalone, modified edition of [PVCPC's Delirium Physics](https://github.com/PVCPC/delirium-physics) 0.9.3. It keeps Delirium's native Rust Euphoria reconstruction, articulated physics, muscle system and original-style behaviour controllers, then adds a no-game SDK profile, new procedural controls and a Godot integration.
 
-**PSAnimateStable** adds optional muscle-driven procedural animation with adaptive, balancer-priority and developer-controlled ownership. [Integration guide](docs/PSAnimateStable.md). The checked-in SDK libraries include PSAnimateStable; build identity and hashes are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.
+Homer doesn't need a pre-baked animation to react to a push. His muscles, joints, physical contacts and balance controller work together at runtime.
 
-Native hazard/object-bracing and reusable quadruped modules are now added to the 0.9.3 no-game source. See [implementation, evidence and remaining work](docs/NATIVE-HAZARD-BRACE-ANIMALS.md). The checked-in SDK libraries now include these APIs; their exact CI source and checksums are recorded in `SDK/validation/current-build.json` and `SDK/SHA256SUMS`.
+<p align="center">
+  <img src="docs/showcase/placement.webp" alt="Native object awareness and arm protection" width="48%">
+  <img src="docs/showcase/reactions.webp" alt="Native physical reactions" width="48%">
+</p>
 
-The actual Delirium 0.9.3 native SDK with the current GTA IV-derived idle profile, instant-contact recovery and adaptive protection network.
+*Native SDK showcases from earlier checkpoints. These are actual solver recordings, not a claim of exact GTA IV parity.*
 
-## Repository layout
+## No GTA IV required
 
-| Folder | Contents |
-| --- | --- |
-| [SDK](SDK/) | Current native source/build kit and matching tested Android, Linux and Windows SDK libraries. |
-| [Delirium-Sandbox](Delirium-Sandbox/) | Destination for the complete Godot sandbox; the import instructions explicitly identify whether the project archive has been transferred. |
-| [docs](docs/) | Native physics showcases from the preceding Arena-data build. |
-| [tools](tools/) | Showcase recording and rendering tools. |
+Upstream Delirium normally reads tuning numbers from the user's GTA IV executable and loads its character and animation resources from the installed game. Open Delirium++ provides a separate **hybrid / no-game** SDK path with a supplied standalone numerical profile and character input instead.
 
-The canonical current build kit is inside SDK/build-kit. Old source and prior builds remain in Git history rather than as active alternative engines.
+The hybrid SDK does not need GTAIV.exe, a GTA IV installation, an Xbox disc or a running game process. It can be compiled and integrated directly into another application. The numerical profile is explicitly **provisional**; it is not a claim that every original GTA IV value or behaviour has been reproduced exactly. Legacy game-backed loaders and Playroom paths remain in the inherited source and are not automatically converted to standalone operation.
 
-## Recovery changes
+## What's different?
 
-- Native same-body balance handoff on the first suitable physical foot contact.
-- Upward-facing world/prop contact manifolds rather than the exclusive generic collision mask.
-- Recovery latch so native balance can choose to fall without constant restarts.
-- Persistent compact arm protection, weighted against current balance demand, with smooth release.
-- The GTA IV hybrid idle and original native reaction priority remain intact.
+| | Upstream Delirium 0.9.3 | Open Delirium++ |
+|---|---|---|
+| Engine | Native Rust active-ragdoll engine | Same engine, extended |
+| Game dependency | Own GTA IV copy for original runtime data | Standalone hybrid SDK profile |
+| Native behaviours | Balance, brace, shot, grab, catch fall and more | Retained; exposed alongside new controls |
+| Object awareness | Original reconstructed behaviour paths | Additional native hazard sensing and arm protection |
+| Footing and recovery | Existing balance/recovery logic | Contact-driven, same-actor support restoration with a recovery latch |
+| Body control | Existing native turning and animation integration | Optional BodyTurn and PSAnimateStable ownership policies |
+| Integration | SDK and original Playroom | Hybrid SDK, additional C APIs and Godot sandbox bridge |
 
-[Successful Recovery build](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47530322848) · [SDK documentation](SDK/README.md) · [Sandbox import](Delirium-Sandbox/README-IMPORT.md)
+### The native core
 
-The archived native libraries match the Recovery project byte-for-byte. Native tests passed. Full in-game performance, UI and device execution are not verified by these native tests.
+Delirium's reconstructed DynamicBalancer, BodyBalance, BraceForImpact, Shot, HighFall, CatchFall, Grab, HeadLook, Foetal, Flinch, Windmill and other behaviours still run on its shared native effectors, muscular system and articulated physics solver. This is not a second Euphoria simulator layered on top of Delirium.
 
-## Build
+### Added systems
 
-```sh
-python SDK/build-kit/ports/native093/prepare.py --output build/native093
-cargo build --locked --manifest-path build/native093/Cargo.toml -p delirium-sdk --features hybrid
-```
+- **Hazard awareness and object bracing:** moving-object queries, relative impact ranking, hand placement, contact cushioning and head avoidance. Compatible requests blend into native muscle targets.
+- **Instant-contact balance recovery:** supported physical footing can rearm native balance on the same character without a fixed recovery delay; a latch prevents repeated forced restarts. This is not an autonomous get-up animation.
+- **BodyTurn:** optional physical heading control, native corrective turn steps and upper-body steering.
+- **PSAnimateStable:** procedural muscular animation with adaptive, balancer-priority and developer-controlled ownership.
+- **Native SDK controls:** additional APIs for support, hazard status, protection, animation and turning, plus reusable experimental quadruped modules.
 
-The SDK build workflow is available from Actions, and runs when the canonical build-kit source/data changes. The archive workflow imports the exact already-built SDK without rebuilding it. Previous rendered showcases are preserved; they predate this recovery update.
+<p align="center">
+  <img src="docs/showcase/ownership.webp" alt="Behaviour ownership showcase" width="48%">
+  <img src="docs/showcase/recovery.webp" alt="Assisted recovery test" width="48%">
+</p>
 
-## Previous native showcases and background
+The recovery showcase uses external upright placement as test setup; it is not autonomous get-up footage.
 
-## Longer native showcases
-
-GitHub regenerates these from the latest SDK and Arena data. Each is **18 seconds
-at 1280 × 720**, with real 3D bodies and live controller status. The first updated
-run must finish before its media appears here.
-
-![Native protection and object contact](docs/showcase/placement.webp)
-![Behaviour ownership](docs/showcase/ownership.webp)
-![Native push, fall and shot reactions](docs/showcase/reactions.webp)
-![Explicitly assisted balance recovery](docs/showcase/recovery.webp)
-
-The orange box is also present in the native collision world. Hazards are supplied
-by the test host; this is not the complete original ImpactPredictor. The recovery
-scenario explicitly places the same actor upright as pickup test setup. It does
-not claim an autonomous get-up. Green arms indicate native request importance.
-
-## What the additions do
-
-Delirium supplies the Rust active-ragdoll engine, joints, muscles, collision solver
-and native reactions. Our extension adds weighted arm-protection requests,
-per-actor behaviour coordination, ownership/expiry gates, supported same-actor
-balance restoration and a Godot integration path. Automatic authored dodge is
-disabled; native corrective stepping remains.
+## How it works
 
 ```mermaid
 flowchart TD
-    S["Body support and hazard input"] --> N["Network and ownership gate"]
-    N --> A["Arm requests"]
-    A --> P["Native IK, muscles and solver"]
-    B["Balance and priority reactions"] --> P
-    P --> S
+    A[Physical feedback and object inputs] --> B[Native behaviours and optional protection network]
+    B --> C[Shared joint effectors and ownership]
+    C --> D[Native muscles and articulated physics]
+    D --> A
 ```
 
-The network coordinates behaviours, not multiplayer. Native/host priority tasks
-can lock protection. Full Shield, physical HeadAvoid routing, original
-ImpactPredictor/BraceChooser, universal pickup recovery, animals and full original
-game parity remain unfinished. No animal features or solver changes are added by
-this update. Device execution remains a separate check from compilation.
+Native controllers retain their own state and priorities. The optional extensions coordinate requests instead of replacing the physics solver. Some protection modules are based on later NaturalMotion reference calculations and adapted to Delirium; they are not asserted to be original GTA IV routines.
 
-## Sources and credits
+## Build the standalone SDK
 
-- [PVCPC/delirium-physics](https://github.com/PVCPC/delirium-physics): actual 0.9.3
-  engine, tasks, SDK and source. Upstream GPL-3.0-only attribution is preserved.
-- [ronokopl/delirium-physics-no-game](https://github.com/ronokopl/delirium-physics-no-game):
-  inherited standalone-data work; the old engine/build is not retained here.
-- [OpenPhoria](https://github.com/lucsss86/OpenPhoria): earlier project/network design lineage.
-- User-supplied EuphoriaRuntime reference: selected protection calculations and
-  original-C++ comparison evidence; the whole private SDK is not redistributed.
-- User-supplied Arena: current hybrid numeric body/profile and retargeted idle.
-- Godot: host integration. Python/ctypes and Blender/Pillow/FFmpeg: test recording
-  and documentation rendering, not replacement physical animation.
+Install a Rust toolchain compatible with the workspace (the last verified CI used Rust 1.100.1). From the repository root:
 
-See [CREDITS.md](CREDITS.md), [LICENSE](LICENSE),
-[data provenance](SDK/build-kit/data/arena/provenance.json) and
-[the native integration kit](SDK/build-kit/ports/native093/README.md).
+```sh
+cargo build --locked -p delirium-sdk --features hybrid --release
+cargo test --locked -p delirium-sdk --features hybrid --test hazard --test psanimate --test bodyturn
+```
 
+Use the hybrid SDK initialization API (`nm_unlock_own`) and the supplied character/profile. The ordinary game-backed loader is not the no-game entry point. See [SDK setup and tested libraries](SDK/README.md) and [native API header](crates/delirium-sdk/include/open_delirium_behaviours.h).
 
+Prebuilt Linux, Windows and Android ARM64 libraries are kept in [SDK/bin](SDK/bin/). Their hashes and exact tested source/build identities are in [SDK validation](SDK/validation/). The SDK needs a host for world geometry, update calls, input and rendering; it is not a standalone executable game.
+
+## Repository layout
+
+The Rust workspace follows upstream Delirium's organization:
+
+```text
+.
+├── Cargo.toml           # Rust workspace
+├── Cargo.lock
+├── crates/
+│   ├── delirium/        # Physics, muscles and native behaviours
+│   ├── delirium-data/   # Data and numerical profile loaders
+│   ├── delirium-sdk/    # Native SDK and hybrid API
+│   ├── delirium-room/   # Inherited Playroom
+│   └── skate-*/         # Inherited skate crates
+├── vendor/              # Inherited patched dependencies
+├── SDK/                 # Prebuilt libraries, profile, validation, reproduction kit
+├── Delirium-Sandbox/    # Godot bridge and integration patch
+├── docs/                # Documentation and native showcases
+└── tools/               # Showcase tooling
+```
+
+The root workspace is the maintained source. The historical upstream reconstruction recipe in `SDK/build-kit/` is retained for provenance and reproduction, not as a second maintained engine.
+
+## Delirium Sandbox
+
+The [Godot integration](Delirium-Sandbox/README-IMPORT.md) connects the native SDK to a lightweight sandbox. This repository contains bridge source, selected gameplay scripts and matching native libraries; the complete playable project lives separately in [Delirium Sandbox](https://github.com/lucsss86/Delirium-Sandbox). The bridge folder is not a complete game distribution.
+
+## Documentation
+
+- [Native hazard bracing and animals](docs/NATIVE-HAZARD-BRACE-ANIMALS.md)
+- [Native footing and recovery](docs/NativeFootingStable.md)
+- [BodyTurn](docs/BodyTurn.md)
+- [PSAnimateStable](docs/PSAnimateStable.md)
+- [Validation and known limitations](SDK/build-kit/ports/native093/VALIDATION.md)
+- [Upstream documentation](https://github.com/PVCPC/delirium-physics/tree/main/docs) — game-backed instructions there apply to upstream, not our hybrid setup.
+
+## About the project
+
+I'm a 15-year-old fan of NaturalMotion's Euphoria and dynamic motion synthesis. This started with Nervelab, then PhysHavoc, experimenting with Morpheme Connect and Euphoria, and Euphorix. Open Delirium++ is the next step: taking the already incredible native Delirium engine and making it easier to experiment with and integrate without launching GTA IV.
+
+## Credits and license
+
+Built on PVCPC's [Delirium Physics](https://github.com/PVCPC/delirium-physics), with standalone-data work credited to [ronokopl's no-game port](https://github.com/ronokopl/delirium-physics-no-game) and the contributions listed in [CREDITS.md](CREDITS.md). GPL-3.0-only; upstream notices are preserved. This is an independent modification, not affiliated with Rockstar Games, Take-Two or NaturalMotion. No GTA IV executable is bundled. Full game parity, complete original hazard prediction/shielding and device gameplay validation are not claimed.
