@@ -592,7 +592,7 @@ impl Agent {
             b.params = params;
             if let Some(bb) = b.bb.as_mut() {
                 match full {
-                    Some(f) => bb.p = f,
+                    Some(f) => bb.set_params(f),
                     None => params.onto(&mut bb.p),
                 }
             }
@@ -611,7 +611,8 @@ impl Agent {
                 let (h, (pos, vel)) = (&mut self.nm_head, crate::nmbb::look_at(&p, &body, &self.obstacles));
                 (h.pos, h.vel, h.stiffness, h.damping, h.always_look) = (pos, vel, delirium_data::kv!(118), 1.0, true);
                 h.activate(ch, &body);
-                self.head_look = vec![(pos, f32::INFINITY)];
+                h.local = None;
+                self.head_look = vec![(pos, 1.0 / 60.0)];
             }
             self.config.leg_stiffness = delirium_data::kv!(21);
             let body = crate::nmdbm::Body { ch, build, doll: &self.doll, frames: &frames };
@@ -723,7 +724,14 @@ impl Agent {
 
     pub fn body_balance_look(&mut self, pos: Vec3) {
         if let Some(bb) = self.balance.as_mut().and_then(|b| b.bb.as_mut()) {
-            (bb.p.use_head_look, bb.p.head_look_pos) = (true, pos);
+            (bb.p.use_head_look, bb.p.head_look_pos, bb.p.head_look_instance_index) = (true, pos, -1);
+            bb.refresh_look_target();
+        }
+    }
+
+    pub(crate) fn refresh_balance_look_target(&mut self) {
+        if let Some(bb) = self.balance.as_mut().and_then(|b| b.bb.as_mut()) {
+            bb.refresh_look_target();
         }
     }
 
@@ -1508,7 +1516,7 @@ impl Agent {
                     if let Some((pos, vel)) = out.head_look {
                         self.head_look = vec![(pos, dt)];
                         let h = &mut self.nm_head;
-                        (h.pos, h.vel, h.stiffness, h.damping, h.always_look) = (pos, vel, out.head_look_stiffness, 1.0, true);
+                        (h.pos, h.vel, h.stiffness, h.damping, h.always_look) = (pos, vel, out.head_look_stiffness, 1.0, true); h.local = None;
                         h.activate(ch, &body);
                     }
                     catch = out.catch_fall;
@@ -1523,7 +1531,7 @@ impl Agent {
                 if let Some((pos, vel)) = out.head_look {
                     self.head_look = vec![(pos, dt)];
                     let h = &mut self.nm_head;
-                    (h.pos, h.vel, h.stiffness, h.damping, h.always_look) = (pos, vel, out.head_look_stiffness, 1.0, true);
+                    (h.pos, h.vel, h.stiffness, h.damping, h.always_look) = (pos, vel, out.head_look_stiffness, 1.0, true); h.local = None;
                     h.activate(ch, &body);
                 }
                 catch = out.catch_fall;

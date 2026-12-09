@@ -79,6 +79,7 @@ pub struct BodyBalance {
     cut: f32,
     stepping: u32,
     look_time: f32,
+    target_idle: f32,
     look_rand: f32,
     turn_rand: f32,
     turn_time: f32,
@@ -104,7 +105,7 @@ impl BodyBalance {
         }
         let mut s = BodyBalance {
             p, arms_out: p.arms_out_on_push_timeout, floor: delirium_data::kv!(132), euler: [0.0; 3], bend: 0.0, cut: ch.random() * delirium_data::kv!(20),
-            stepping: 0, look_time: 0.0, look_rand: 0.0, turn_rand: 0.0, turn_time: 0.0, look_vel: false,
+            stepping: 0, look_time: 0.0, target_idle: 0.0, look_rand: 0.0, turn_rand: 0.0, turn_time: 0.0, look_vel: false,
             use_char_frame: false, frame: [Vec3::ZERO; 3],
         };
         s.look_rand = ch.random();
@@ -112,6 +113,18 @@ impl BodyBalance {
         s.frame = s.frame(b);
         s.euler = s.angles();
         s
+    }
+
+    // A balance target is a transient attention request, not permanent world-space gaze.
+    pub fn refresh_look_target(&mut self) {
+        self.target_idle = 0.0;
+    }
+
+    pub fn set_params(&mut self, p: Params) {
+        if p.head_look_pos != self.p.head_look_pos || p.head_look_instance_index != self.p.head_look_instance_index || p.use_head_look != self.p.use_head_look {
+            self.refresh_look_target();
+        }
+        self.p = p;
     }
 
     pub fn deactivate(ch: &mut Character) {
@@ -136,6 +149,18 @@ impl BodyBalance {
 
     #[allow(clippy::too_many_arguments)]
     pub fn tick(&mut self, ch: &mut Character, b: &Body, obstacles: &[crate::ragdoll::Obstacle], stepping: u32, failed: bool, catching: bool, dt: f32) -> Out {
+        // Continue a live look during stepping. Once the body settles and the caller
+        // stops renewing its look target, return to the body-relative default.
+        if stepping != 0 {
+            self.target_idle = 0.0;
+        } else if self.p.use_head_look && !neutral_look(&self.p) {
+            self.target_idle += dt;
+            if self.target_idle >= 0.65 {
+                self.p.head_look_pos = Vec3::ZERO;
+                self.p.head_look_instance_index = -1;
+                self.look_vel = false;
+            }
+        }
         let p = self.p;
         let mut out = Out::default();
         if failed {
@@ -186,6 +211,7 @@ impl BodyBalance {
                 }
             } else {
                 self.look_time = 0.0;
+                self.look_vel = false;
             }
             out.head_look = Some(look);
         }
@@ -205,11 +231,11 @@ impl BodyBalance {
                 let r = self.turn_rand;
                 let root = b.part(b.ch.joints[(*HIP())[0]].parent).m;
                 let dir = if r <= edges[0] {
-                    Some(p.head_look_pos - snap.com)
+                    if neutral_look(&p) { None } else { Some(look_at(&p, b, obstacles).0 - snap.com) }
                 } else if r <= edges[1] {
                     Some(snap.vel)
                 } else if r <= edges[2] {
-                    Some(-(p.head_look_pos - snap.com))
+                    if neutral_look(&p) { None } else { Some(-(look_at(&p, b, obstacles).0 - snap.com)) }
                 } else if r <= edges[delirium_data::kv!(0 int)] {
                     Some(root.d - root.a - snap.com)
                 } else if r <= edges[delirium_data::kv!(1 int)] {
@@ -328,8 +354,23 @@ impl BodyBalance {
     }
 }
 
+fn neutral_look(p: &Params) -> bool {
+    p.head_look_instance_index < 0 && p.head_look_pos == Vec3::ZERO
+}
+
 pub fn look_at(p: &Params, b: &Body, obstacles: &[crate::ragdoll::Obstacle]) -> (Vec3, Vec3) {
     let (i, x) = (p.head_look_instance_index, p.head_look_pos);
+    if neutral_look(p) {
+        // HeadLook's anatomical forward axis is -c of the upper torso frame.
+        // Use its horizontal projection, never a remembered world coordinate.
+        let chest = b.ch.joints[(*NECK())[0]].parent;
+        let m = b.pmat(chest).m;
+        let forward = Vec3::new(-m.c.x, -m.c.y, 0.0).normalize_or_zero();
+        let head = b.ch.joints[(*NECK())[1]].child;
+        let (velocity, _) = b.doll.motion(chest);
+        let direction = if forward.length_squared() > 1e-6 { forward } else { -m.c };
+        return (b.at(head) + direction * 3.0, velocity);
+    }
     if i >= 0 && i == b.ch.inst_id {
         return from_own(x, b);
     }

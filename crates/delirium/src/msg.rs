@@ -658,6 +658,10 @@ pub fn send(a: &mut Agent, build: &Build, world: &Collision, st: &mut State, msg
         }
         set(st, msg, name, v)?;
     }
+    if msg == "bodyBalance" && has("useHeadLook") && !st.body_balance.use_head_look && !st.body_balance.use_body_turn && !has("headLookPos") {
+        st.body_balance.head_look_pos = Vec3::ZERO;
+        st.body_balance.head_look_instance_index = -1;
+    }
     let on = start == Some(true);
     match msg {
         "activePose" => a.active_pose(st.active_pose.mask.as_deref()),
@@ -698,6 +702,9 @@ pub fn send(a: &mut Agent, build: &Build, world: &Collision, st: &mut State, msg
         },
         "upperBodyFlinch" => if on { a.upper_body_flinch(build, st.upper_body_flinch.clone()); st.upper_body_flinch.new_hit = None; },
         _ => {}
+    }
+    if msg == "bodyBalance" && start != Some(false) && (has("headLookPos") || has("headLookInstanceIndex")) {
+        a.refresh_balance_look_target();
     }
     if one_shot {
         reset(st, msg);
