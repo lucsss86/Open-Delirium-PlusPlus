@@ -465,6 +465,12 @@ impl Clips {
             let body = Transform::from_translation(lay[0].translation - turn * first[0].translation).with_rotation(turn);
             ((turn * first[ch].rotation).angle_between(lay[ch].rotation), c, body)
         }).min_by(|a, b| a.0.total_cmp(&b.0)).expect("a get-up clip");
+        // MODIFIED (not in the original): the stand-in clips have their floor 1 m under the body's origin; put it on
+        // the floor he is lying on, so he does not end up standing above or in it.
+        let mut body = body;
+        if let Some(floor) = lay.iter().zip(&self.own_low).map(|(f, r)| f.translation.z - r).reduce(f32::min) {
+            body.translation.z = floor + 1.0;
+        }
         Rise { clip, hold: false, t: 0.0, body, lay }
     }
 
@@ -495,6 +501,17 @@ impl Clips {
     pub fn frames(&self, r: &Rise) -> Option<Vec<Transform>> {
         let d = self.clips[r.clip].0.duration;
         (r.t <= d || r.hold).then(|| {
+            // MODIFIED (not in the original): with the stand-in clips, how he lay is carried into the moving clip and
+            // fades out smoothly, instead of each part being pulled in a straight line to the clip.
+            if !self.own_low.is_empty() && !r.hold {
+                let k = (r.t / OWN_BLEND).min(1.0);
+                let k = 1.0 - k * k * (3.0 - 2.0 * k);
+                let first = self.place(&self.pose(r.clip, 0.0), r.body);
+                return self.place(&self.pose(r.clip, r.t / d), r.body).into_iter().zip(first).zip(&r.lay)
+                    .map(|((n, f), l)| Transform::from_translation(n.translation + (l.translation - f.translation) * k)
+                        .with_rotation(Quat::IDENTITY.slerp(l.rotation * f.rotation.inverse(), k) * n.rotation))
+                    .collect();
+            }
             let k = (r.t / RISE_BLEND()).min(1.0);
             self.place(&self.pose(r.clip, if r.hold { (r.t / d).fract() } else { r.t / d }), r.body).into_iter().zip(&r.lay)
                 .map(|(n, l)| Transform::from_translation(l.translation.lerp(n.translation, k)).with_rotation(l.rotation.slerp(n.rotation, k)))

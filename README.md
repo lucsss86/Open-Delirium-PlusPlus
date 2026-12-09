@@ -106,6 +106,10 @@ The Rust workspace follows upstream Delirium's organization:
 
 The root workspace is the maintained source. The historical upstream reconstruction recipe in `SDK/build-kit/` is retained for provenance and reproduction, not as a second maintained engine.
 
+## Native Playroom
+
+The original Rust/Bevy Playroom is being ported to the same standalone SDK profile and shared native protection network. See [Playroom build and controls](docs/Playroom.md) and the [build/release workflow](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/workflows/playroom-release.yml). Releases are published only after the Windows and Linux builds pass their no-game physics smoke checks.
+
 ## Delirium Sandbox
 
 The [Godot integration](Delirium-Sandbox/README-IMPORT.md) connects the native SDK to a lightweight sandbox. This repository contains bridge source, selected gameplay scripts and matching native libraries; the complete playable project lives separately in [Delirium Sandbox](https://github.com/lucsss86/Delirium-Sandbox). The bridge folder is not a complete game distribution.

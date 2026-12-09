@@ -1,0 +1,96 @@
+name: Native Playroom build and release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/playroom-release.yml'
+      - 'crates/delirium-room/**'
+      - 'crates/delirium-sdk/src/hybrid.rs'
+      - 'crates/delirium/src/ragdoll.rs'
+permissions:
+  contents: read
+concurrency:
+  group: native-playroom-release
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_RELEASE_DEBUG: '0'
+  CARGO_PROFILE_RELEASE_LTO: 'false'
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: Linux-x64
+          - os: windows-latest
+            platform: Windows-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Linux native build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y pkg-config libasound2-dev libudev-dev libx11-dev libxi-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - name: Build actual Rust/Bevy Playroom
+        run: cargo build --locked --release -p delirium-room
+      - name: Check no-game physics
+        shell: bash
+        run: |
+          exe=target/release/delirium-room
+          if [ "$RUNNER_OS" = Windows ]; then exe="$exe.exe"; fi
+          python tools/playroom/validate.py "$exe"
+      - name: Verify shared native SDK regressions
+        if: runner.os == 'Linux'
+        run: cargo test --locked --release -p delirium-sdk --features hybrid --test hazard --test psanimate --test bodyturn
+      - name: Package Playroom
+        shell: bash
+        run: |
+          mkdir -p dist/playroom
+          exe=target/release/delirium-room
+          if [ "$RUNNER_OS" = Windows ]; then exe="$exe.exe"; fi
+          cp "$exe" dist/playroom/
+          cp LICENSE CREDITS.md docs/UPSTREAM-LICENSE docs/UPSTREAM-CREDITS.md dist/playroom/
+          cp docs/Playroom.md dist/playroom/README.md
+          cp getup.net walk.net dist/playroom/
+          printf '%s\n' "$GITHUB_SHA" > dist/playroom/source-commit.txt
+          python -c "import shutil; shutil.make_archive('dist/Open-Delirium-PlusPlus-Playroom-${{ matrix.platform }}','zip','dist','playroom')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Playroom-${{ matrix.platform }}
+          path: dist/*.zip
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Playroom-*
+          merge-multiple: true
+          path: dist
+      - name: Publish validated standalone prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f dist/Open-Delirium-PlusPlus-Playroom-Linux-x64.zip
+          test -f dist/Open-Delirium-PlusPlus-Playroom-Windows-x64.zip
+          (cd dist && sha256sum *.zip > SHA256SUMS)
+          TAG=v0.9.3-plus.1-playroom
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace published assets."
+            exit 0
+          fi
+          gh release create "$TAG" dist/*.zip dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Open Delirium++ 0.9.3 — Native Playroom" --notes-file docs/Playroom-Release.md --prerelease
