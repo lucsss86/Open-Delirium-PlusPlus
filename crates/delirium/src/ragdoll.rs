@@ -5150,6 +5150,11 @@ pub struct Rig {
 }
 
 impl Rig {
+    /// One bone per body part for standalone authored clips.
+    pub fn own(build: Build, parents: Vec<Option<usize>>) -> Rig {
+        let part_of=(0..build.parts.len()).map(Some).collect();
+        Rig { build, part_of, parents }
+    }
     pub fn new(parts: &[delirium_data::ragdoll::Part], parents: &[Option<usize>], bind: &[(Vec3, Quat)], bones: &[delirium_data::skeleton::Bone], nm: usize) -> Option<Rig> {
         Rig::linked(parts, parents, bind, bones, nm, crate::nmdbm::asset_links(nm))
     }

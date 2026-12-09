@@ -10,8 +10,8 @@ mimalloc = { version = "0.1", default-features = false }
 # The level editor's .fbx import.
 ufbx = "0.11"
 delirium = { path = "../delirium", features = ["bevy"] }
-delirium-data = { path = "../delirium-data" }
-delirium-sdk = { path = "../delirium-sdk" }
+delirium-data = { path = "../delirium-data", features = ["provisional"] }
+delirium-sdk = { path = "../delirium-sdk", features = ["hybrid"] }
 # The player's RDR2 install read as it is (the horse's files).
 rdr2-data = { path = "../rdr2-data" }
 # Only the engine parts the room uses (no animation, sprites, UI, picking or text): a smaller, quicker build.

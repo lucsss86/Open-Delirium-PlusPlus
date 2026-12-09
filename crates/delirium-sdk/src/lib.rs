@@ -3821,3 +3821,5 @@ pub unsafe extern "C" fn nm_scene_replay(path: *const c_char, seconds: f32, buf:
 
 #[cfg(feature="hybrid")]
 mod hybrid;
+#[cfg(feature="hybrid")]
+pub use hybrid::RoomNetwork;

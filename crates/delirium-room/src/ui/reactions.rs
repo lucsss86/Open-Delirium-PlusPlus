@@ -25,6 +25,10 @@ fn reactions(ui: &mut egui::Ui, sim: &mut Sim, pressed: &mut Option<String>) {
     switch(ui, &mut sim.dive, "Dive when shot at", "Shot at again soon after a near miss, he dives out of the line of fire (once a burst: he won't keep diving under automatic fire).");
     ui.add_enabled(sim.dive, egui::Slider::new(&mut sim.dodge_gap, 0.0..=10.0).text("Dive if shot at again within").custom_formatter(|x, _| if x <= 0.0 { "never".into() } else { format!("{x:.1} s") }))
         .on_hover_text("A first near miss: he flinches. Another within this time: he dives out of the line. Rounds in the first half second (one click of an automatic) count as one.");
+    sub(ui, "Open Delirium++");
+    switch(ui, &mut sim.plus_hazards, "Native hazard awareness", "Shared SDK protection network: object sensing, hand placement and head avoidance.");
+    switch(ui, &mut sim.plus_recovery, "Instant support recovery", "Native balance can resume on eligible foot contact without an elapsed timer.");
+    switch(ui, &mut sim.plus_turn, "BodyTurn", "Optional physical heading control while moving.");
     sub(ui, "Automatic reactions");
     *pressed = pressed.take().or(switches(ui, &[("look", sim.look, "Look at objects".into()), ("avoid", sim.avoid, "Avoid objects".into()),
         ("game tasks", sim.tasks, "Animation mode".into()), ("infinite health", sim.god, "Unlimited health".into()), ("weak", sim.weak, "Weaken muscles".into())]));

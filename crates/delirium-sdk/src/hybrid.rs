@@ -114,15 +114,15 @@ pub unsafe extern "C" fn nm_agent_network_shield_pose(a:*mut NmAgent,pose:*const
 
 // Release only the pose and follows that still match this owner's writes.
 // A foreign controller's incoming pose or changed weights are left untouched.
-fn release_pose(a:&mut NmAgent){
-    let n=&mut a.more.network;
+fn release_pose(a:&mut NmAgent){ release_pose_native(&mut a.agent,&mut a.more.network); }
+fn release_pose_native(agent:&mut Agent,n:&mut NativeNetwork){
     if !n.pose_owned{return}
-    if a.agent.incoming==n.pose_written{
-        a.agent.incoming=std::mem::take(&mut n.pose_before);
+    if agent.incoming==n.pose_written{
+        agent.incoming=std::mem::take(&mut n.pose_before);
         for written in &n.follow_written{
-            if a.agent.follow.iter().any(|f|f==written){
-                a.agent.follow.retain(|f|f!=written);
-                if let Some(old)=n.follow_before.iter().find(|f|f.0==written.0){a.agent.follow.push(old.clone());}
+            if agent.follow.iter().any(|f|f==written){
+                agent.follow.retain(|f|f!=written);
+                if let Some(old)=n.follow_before.iter().find(|f|f.0==written.0){agent.follow.push(old.clone());}
             }
         }
     }
@@ -131,11 +131,14 @@ fn release_pose(a:&mut NmAgent){
 
 // One native predicate shared by autonomous recovery and host-owned task handoff.
 fn recovery_eligible(a:&NmAgent,frames:&[Transform],up:Vec3,velocity:Vec3,spin:f32)->bool {
+    recovery_eligible_native(&a.agent,a.dead,frames,up,velocity,spin)
+}
+fn recovery_eligible_native(agent:&Agent,dead:bool,frames:&[Transform],up:Vec3,velocity:Vec3,spin:f32)->bool {
     let pelvis=frames[0].translation;
     let foot_ok=|k:usize|{let p=frames[k].translation;
-        a.agent.doll.recovery_foot_contact(k,p)&&pelvis.z-p.z>0.28&&(pelvis-p).with_z(0.0).length()<0.78};
-    !a.dead&&(foot_ok(3)||foot_ok(6))&&up.z>0.58
-        &&a.agent.doll.gone&((1u32<<1)|(1u32<<2)|(1u32<<4)|(1u32<<5)|(1u32<<12))==0
+        agent.doll.recovery_foot_contact(k,p)&&pelvis.z-p.z>0.28&&(pelvis-p).with_z(0.0).length()<0.78};
+    !dead&&(foot_ok(3)||foot_ok(6))&&up.z>0.58
+        &&agent.doll.gone&((1u32<<1)|(1u32<<2)|(1u32<<4)|(1u32<<5)|(1u32<<12))==0
         &&velocity.with_z(0.0).length()<4.5&&velocity.z.abs()<7.5&&spin<5.0
 }
 /// eligible, native foot mask, torso up, pelvis/lowest-foot height, COM speed,
@@ -162,27 +165,47 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
         ||a.grab.is_some()||a.tackle.is_some()||a.fall.is_some()||a.shock>0.0||a.more.pose.is_some()||a.more.script.is_some()
         ||a.more.sit.is_some()||a.more.learned.is_some()||a.more.walk.is_some()||!a.more.leash.is_empty()
         ||a.agent.protection_native_task_busy();
+    with_tp(|tp| network_native(&mut a.agent,&a.build,&w.0,&w.1,tp,&mut net,lock,a.dead,true,dt));
+    a.more.network=net;
+}
+
+/// Native Rust host adapter; the SDK C ABI and Playroom share the same policy.
+#[derive(Default)]
+pub struct RoomNetwork { inner: NativeNetwork }
+impl RoomNetwork {
+    pub fn reset(&mut self) { self.inner=NativeNetwork::default(); }
+    pub fn step(&mut self,agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obstacle],tp:&TaskParams,
+        locked:bool,dead:bool,hazards:bool,recovery:bool,dt:f32) {
+        self.inner.enabled=hazards||recovery;self.inner.auto_hazard=hazards;self.inner.brace_enabled=hazards;
+        release_pose_native(agent,&mut self.inner);
+        let lock=locked||dead||agent.protection_native_task_busy();
+        network_native(agent,build,world,obstacles,tp,&mut self.inner,lock,dead,recovery,dt);
+    }
+    pub fn status(&self)->[f32;12]{self.inner.status}
+}
+fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obstacle],tp:&TaskParams,
+    net:&mut NativeNetwork,lock:bool,dead:bool,recovery_enabled:bool,dt:f32) {
     net.status=[0.0;12];net.status[10]=lock as u8 as f32;net.age+=dt;
-    a.agent.set_protection_targets([None;2]);a.agent.set_protection_head(None);
+    agent.set_protection_targets([None;2]);agent.set_protection_head(None);
     if !net.enabled||lock{
         // Do not issue stop messages or remove another owner's follows.
         net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
         net.sensor=NativeSensors::default();
         net.stable=0.0;net.down=0.0;net.arm_targets=[None;2];net.arm_weights=[0.0;2];
-        net.was_balancing=a.agent.balancing()&&!a.agent.fallen;
-        a.more.network=net;return;
+        net.was_balancing=agent.balancing()&&!agent.fallen;
+        return;
     }
-    let frames:Vec<_>=a.agent.doll.frames().collect();
-    if frames.len()!=21{a.more.network=net;return}
+    let frames:Vec<_>=agent.doll.frames().collect();
+    if frames.len()!=21{return}
     let up=(frames[12].translation-frames[0].translation).normalize_or(Vec3::Z);
     let right=(frames[18].translation-frames[14].translation).normalize_or(Vec3::X);
     let forward=up.cross(right).normalize_or(Vec3::Y);
-    let feet=[3usize,6].into_iter().any(|k|a.agent.doll.recovery_foot_contact(k,frames[k].translation));
+    let feet=[3usize,6].into_iter().any(|k|agent.doll.recovery_foot_contact(k,frames[k].translation));
     let supported=feet&&up.z>0.72&&frames[0].translation.z-frames[3].translation.z.min(frames[6].translation.z)>0.32;
-    let (_,velocity)=a.agent.doll.com();
-    let spin=a.agent.doll.vel(0).1.length();
+    let (_,velocity)=agent.doll.com();
+    let spin=agent.doll.vel(0).1.length();
     net.stable=if supported&&velocity.length()<0.8{net.stable+dt}else{0.0};
-    let body=a.agent.doll.collided(&[0,1,2,4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20]);
+    let body=agent.doll.collided(&[0,1,2,4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20]);
     net.down=if !supported&&body&&velocity.length()<0.85&&spin<1.0{net.down+dt}else{0.0};
     net.status[0]=if supported{if net.stable>=0.2{0.0}else{1.0}}else if !feet&&!body{2.0}else if net.down>=0.35{4.0}else{3.0};
     net.status[1]=supported as u8 as f32;net.status[8]=(net.status[0]==4.0) as u8 as f32;
@@ -190,30 +213,30 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     // Distinguish a new landing/raised stance from a DBM failure on the same
     // support episode. Never repeatedly restart a balancer that chose to fall.
     let pelvis=frames[0].translation;
-    let recovery_support=recovery_eligible(a,&frames,up,velocity,spin);
-    let balancing_now=a.agent.balancing()&&!a.agent.fallen;
-    if net.was_balancing&&a.agent.fallen&&recovery_support{net.restore_latched=true;}
+    let recovery_support=recovery_eligible_native(agent,dead,&frames,up,velocity,spin);
+    let balancing_now=agent.balancing()&&!agent.fallen;
+    if net.was_balancing&&agent.fallen&&recovery_support{net.restore_latched=true;}
     // Rearm on a physical episode transition, never elapsed time.
     // Low posture or real loss of both foot manifolds opens a new catch.
     if !feet || up.z<0.42 || pelvis.z-frames[3].translation.z.min(frames[6].translation.z)<0.22 {
         net.restore_latched=false;
     }
-    if recovery_support&&a.agent.fallen&&!net.restore_latched {
+    if recovery_enabled&&recovery_support&&agent.fallen&&!net.restore_latched {
         net.restore_latched=true;
-        a.agent.body_balance_stop();a.agent.fallen=false;
-        with_tp(|tp|nm::task_balance(&mut a.agent,&a.build,&w.0,tp,"*",None,false));
+        agent.body_balance_stop();agent.fallen=false;
+        nm::task_balance(agent,build,world,tp,"*",None,false);
     }
-    net.was_balancing=balancing_now || (a.agent.balancing()&&!a.agent.fallen);
+    net.was_balancing=balancing_now || (agent.balancing()&&!agent.fallen);
     // Balance gets priority continuously, not as an on/off shield switch.
-    let stepping=a.agent.balance_steps().is_some_and(|(_,n)|n!=0);
+    let stepping=agent.balance_steps().is_some_and(|(_,n)|n!=0);
     let lean=((0.93-up.z)/0.40).clamp(0.0,1.0);
     let motion=(velocity.with_z(0.0).length()/3.0).clamp(0.0,1.0);
     let turn=(spin/5.0).clamp(0.0,1.0);
     let demand=(lean*0.72+motion*0.24+turn*0.20+if stepping{0.30}else{0.0}).clamp(0.0,1.0);
-    let budget=if a.agent.balancing(){1.0-demand}else{1.0};
+    let budget=if agent.balancing(){1.0-demand}else{1.0};
     net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
     let chest=(frames[14].translation+frames[18].translation)*0.5;
-    let auto=if net.auto_hazard {sense_hazard(a,w,&frames,chest,velocity,feet,&mut net.sensor,dt)}else{None};
+    let auto=if net.auto_hazard {sense_hazard(agent,world,obstacles,&frames,chest,velocity,feet,&mut net.sensor,dt)}else{None};
     let hazard=auto.or_else(||net.hazard.filter(|_|net.age<0.25));
     let mut targets=[None;2];
     let mut shield_importance=0.0;let mut shield_direction=Vec3::ZERO;
@@ -224,7 +247,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
         let previous_free=net.hazard_state.free_time;
         let output=hazard_response(&mut net.hazard_state,HazardInput{
             id,impact:target,centre:target,velocity:object_velocity,point_velocity:object_velocity,
-            protect_velocity:velocity,body_velocity:velocity,normal,mass:p[9],body_mass:a.agent.doll.mass(),
+            protect_velocity:velocity,body_velocity:velocity,normal,mass:p[9],body_mass:agent.doll.mass(),
             time:p[10],danger:p[11],impact_speed:(object_velocity-velocity).length(),angular_speed:spin,
             chest,up,not_braceable:p[13]!=0.0},dt);
         if net.auto_hazard{net.hazard_state.free_time=if output.hazardousness>0.75{0.0}else{previous_free+dt};}
@@ -234,7 +257,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
         // Supplied HeadAvoid spatial separation / importance; original source
         // default radius is 0.5m. Delirium neck effectors supply the actuator.
         let (shift,avoid)=head_avoid(&mut net.head_avoid,frames[12].translation,target,normal,p[12].max(p[11]),0.5,dt);
-        a.agent.set_protection_head(Some(nm::ProtectionHead{gaze:target+object_velocity*0.5,velocity:object_velocity,
+        agent.set_protection_head(Some(nm::ProtectionHead{gaze:target+object_velocity*0.5,velocity:object_velocity,
             shift,look_weight:p[12].max(p[11]).clamp(0.0,1.0)*budget,avoid_weight:avoid*budget}));
         {
             for side in 0..2{
@@ -243,15 +266,15 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
                 let length=shoulder_pos.distance(frames[elbow].translation)+frames[elbow].translation.distance(frames[hand].translation);
                 // Connected original ArmBrace geometry adjustment, intercept and
                 // contact-cushion request. Delirium retains root/balance ownership.
-                if net.auto_hazard&&net.brace_enabled&&p[11]>0.0&&output.shield<1.0 && !a.agent.doll.hazard_contact(12,id) && !a.agent.doll.grips.iter().any(|g|g.0==hand) {
-                    if let Some(place)=hz::arm_place(&mut net.brace_doing[side],target,normal,shoulder_pos,chest,a.agent.doll.com().0,right,chest,up,forward){
-                        let obstacle=w.1.iter().find(|o|o.id==id);
+                if net.auto_hazard&&net.brace_enabled&&p[11]>0.0&&output.shield<1.0 && !agent.doll.hazard_contact(12,id) && !agent.doll.grips.iter().any(|g|g.0==hand) {
+                    if let Some(place)=hz::arm_place(&mut net.brace_doing[side],target,normal,shoulder_pos,chest,agent.doll.com().0,right,chest,up,forward){
+                        let obstacle=obstacles.iter().find(|o|o.id==id);
                         let point=obstacle.map_or(place,|o|hz::nearest_on_box(o,place));
                         let hand_pos=frames[hand].translation;
-                        let contact=a.agent.doll.hazard_contact(hand,id);
-                        let mass=[shoulder,elbow,hand].into_iter().map(|k|a.agent.doll.part_mass(k)).sum::<f32>()*0.5;
-                        let mut dynamic=hz::BraceDynamic::new(a.agent.doll.mass()*0.5,mass.max(0.001),p[9].max(0.001),
-                            chest,hand_pos,point,velocity,a.agent.doll.vel(hand).0,object_velocity,length);
+                        let contact=agent.doll.hazard_contact(hand,id);
+                        let mass=[shoulder,elbow,hand].into_iter().map(|k|agent.doll.part_mass(k)).sum::<f32>()*0.5;
+                        let mut dynamic=hz::BraceDynamic::new(agent.doll.mass()*0.5,mass.max(0.001),p[9].max(0.001),
+                            chest,hand_pos,point,velocity,agent.doll.vel(hand).0,object_velocity,length);
                         dynamic.max_reach=length;
                         if let Some(control)=hz::brace_control(dynamic,chest,velocity,hand_pos,point,object_velocity,shoulder_pos,p[11],contact,1.0){
                             net.hazard_status[5+side]=if control.cushion{2.0}else{1.0};
@@ -263,7 +286,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
                 }
                 let o=placement(&mut net.arms[side],PlacementInput{
                     target,normal,target_velocity:object_velocity,importance:p[12],shoulder:shoulder_pos,chest,forward,up,right,
-                    hand:frames[hand].translation,hand_velocity:a.agent.doll.vel(hand).0,
+                    hand:frames[hand].translation,hand_velocity:agent.doll.vel(hand).0,
                     palm_normal:frames[hand].rotation*Vec3::Y,reach_base:shoulder_pos,length,max_extension:if net.auto_hazard{1.0}else{0.82},normal_drive:1.0,constrained:false});
                 // Keep compact protection even for a distant predicted impact or
                 // a full shield request without the original shield pose asset.
@@ -294,24 +317,24 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
         if targets[side].is_none(){net.arm_targets[side]=None;}
     }
     let mut shield=shield_management(&mut net.shield,shield_direction,shield_importance,supported,forward,right,up,1.0,dt);
-    shield.upper*=budget;shield.lower*=if a.agent.balancing(){0.0}else{budget};
+    shield.upper*=budget;shield.lower*=if agent.balancing(){0.0}else{budget};
     net.status[4]=shield.upper;net.status[5]=shield.lower;net.status[11]=shield.yaw;
     if shield.upper>0.0{
         if net.shield_pose.len()==21{
-            net.pose_before=a.agent.incoming.clone();
-            net.follow_before=a.agent.follow.iter().filter(|f|["ua","un","us","lb"].contains(&f.0.as_str())).cloned().collect();
-            let root=frames[0];a.agent.incoming=net.shield_pose.iter().map(|t|Transform{
+            net.pose_before=agent.incoming.clone();
+            net.follow_before=agent.follow.iter().filter(|f|["ua","un","us","lb"].contains(&f.0.as_str())).cloned().collect();
+            let root=frames[0];agent.incoming=net.shield_pose.iter().map(|t|Transform{
                 translation:root.translation+root.rotation*t.translation,rotation:root.rotation*t.rotation,scale:Vec3::ONE}).collect();
             for (mask,weight) in [("ua",shield.upper),("un",shield.upper),("us",shield.lower),("lb",shield.lower)]{
-                a.agent.follow.retain(|f|f.0!=mask);if weight>0.0{a.agent.follow.push((mask.into(),weight))}
+                agent.follow.retain(|f|f.0!=mask);if weight>0.0{agent.follow.push((mask.into(),weight))}
             }
-            net.follow_written=a.agent.follow.iter().filter(|f|["ua","un","us","lb"].contains(&f.0.as_str())).cloned().collect();
-            net.pose_written=a.agent.incoming.clone();net.pose_owned=true;
+            net.follow_written=agent.follow.iter().filter(|f|["ua","un","us","lb"].contains(&f.0.as_str())).cloned().collect();
+            net.pose_written=agent.incoming.clone();net.pose_owned=true;
         }else{net.status[9]=1.0} // Explicit unmet pose input, never a brace substitute.
     }
     if hazard.is_none(){net.hazard_state.free_time+=dt;}
     net.hazard_status[7]=net.hazard_state.free_time;
-    a.agent.set_protection_targets(targets);a.more.network=net;
+    agent.set_protection_targets(targets);
 }
 
 /// BraceDynamic diagnostic: masses[3], length, base/hand/hazard positions[9],
@@ -355,19 +378,19 @@ pub unsafe extern "C" fn nm_protection_head_math(input:*const f32,len:i32,out:*m
 // Constant linear velocity only; no claim of full patch/acceleration parity.
 #[derive(Default)]
 struct NativeSensors{chest_velocity:Option<Vec3>,object_velocity:std::collections::HashMap<i32,Vec3>}
-fn sense_hazard(a:&NmAgent,w:&NmWorld,frames:&[Transform],chest:Vec3,velocity:Vec3,supported:bool,sensor:&mut NativeSensors,dt:f32)->Option<(i32,[f32;14])>{
+fn sense_hazard(agent:&Agent,world:&Collision,obstacles:&[Obstacle],frames:&[Transform],chest:Vec3,velocity:Vec3,supported:bool,sensor:&mut NativeSensors,dt:f32)->Option<(i32,[f32;14])>{
     let chest_acc=sensor.chest_velocity.map_or(Vec3::ZERO,|v|(velocity-v)/dt.max(1e-6));
     sensor.chest_velocity=Some(velocity);
     let mut accelerations=std::collections::HashMap::new();
-    for o in &w.1{let acc=sensor.object_velocity.get(&o.id).map_or(Vec3::ZERO,|v|(o.vel-*v)/dt.max(1e-6));accelerations.insert(o.id,acc);}
-    sensor.object_velocity=w.1.iter().map(|o|(o.id,o.vel)).collect();
+    for o in obstacles{let acc=sensor.object_velocity.get(&o.id).map_or(Vec3::ZERO,|v|(o.vel-*v)/dt.max(1e-6));accelerations.insert(o.id,acc);}
+    sensor.object_velocity=obstacles.iter().map(|o|(o.id,o.vel)).collect();
     let settings=hz::Settings::default();
     let support=supported.then_some((frames[3].translation+frames[6].translation)*0.5);
     let mut best:Option<hz::Impact>=None;let mut impacts=Vec::new();
     for radius in [settings.probe_radius*0.5,settings.probe_radius]{
-        for o in &w.1{
+        for o in obstacles{
             if let Some(hit)=hz::box_impact(o,chest,velocity,radius,settings.prediction_time){
-                let h=hz::rank(hit,velocity,a.agent.doll.mass(),support,1.0,settings);
+                let h=hz::rank(hit,velocity,agent.doll.mass(),support,1.0,settings);
                 if radius==settings.probe_radius*0.5{impacts.push(h)}
                 if h.urgency>0.0&&best.is_none_or(|b|h.score>=b.score){best=Some(h)}
             }
@@ -375,12 +398,12 @@ fn sense_hazard(a:&NmAgent,w:&NmWorld,frames:&[Transform],chest:Vec3,velocity:Ve
         let speed=velocity.length();
         if speed>1e-6{
             let end=chest+velocity*settings.prediction_time;
-            let tris=w.0.tris_near(chest.min(end)-Vec3::splat(2.0),chest.max(end)+Vec3::splat(2.0));
+            let tris=world.tris_near(chest.min(end)-Vec3::splat(2.0),chest.max(end)+Vec3::splat(2.0));
             let triangles:Vec<_>=tris.iter().map(|t|t.0).collect();
             if let Some((distance,normal))=delirium::collision::sphere_sweep(&triangles,chest,velocity/speed,radius,speed*settings.prediction_time){
                 let time=distance/speed;
                 let h=hz::rank(hz::Impact{id:i32::MIN,position:chest+velocity*time-normal*radius,normal,velocity:Vec3::ZERO,
-                    mass:1e10,time,speed:velocity.dot(-normal).max(0.0),urgency:0.0,score:0.0},velocity,a.agent.doll.mass(),support,1.0,settings);
+                    mass:1e10,time,speed:velocity.dot(-normal).max(0.0),urgency:0.0,score:0.0},velocity,agent.doll.mass(),support,1.0,settings);
                 if h.urgency>0.0&&best.is_none_or(|b|h.score>=b.score){best=Some(h)}
             }
         }
@@ -388,12 +411,12 @@ fn sense_hazard(a:&NmAgent,w:&NmWorld,frames:&[Transform],chest:Vec3,velocity:Ve
     }
     if let Some(h)=best{
         return Some((h.id,[h.position.x,h.position.y,h.position.z,h.normal.x,h.normal.y,h.normal.z,
-            h.velocity.x,h.velocity.y,h.velocity.z,h.mass,h.time,h.urgency,1.0,hz::not_braceable(&impacts,a.agent.doll.mass()) as u8 as f32]));
+            h.velocity.x,h.velocity.y,h.velocity.z,h.mass,h.time,h.urgency,1.0,hz::not_braceable(&impacts,agent.doll.mass()) as u8 as f32]));
     }
     // Original acceleration-driven possibleFutureHazard selection. The bridge
     // estimates acceleration from consecutive native velocities (not PhysX's
     // original smoothed environment-patch acceleration).
-    w.1.iter().filter_map(|o|{
+    obstacles.iter().filter_map(|o|{
         let point=hz::nearest_on_box(o,chest);
         let (score,importance)=hz::passive_score(point,chest,accelerations[&o.id],chest_acc,
             if supported{Vec3::Z}else{Vec3::ZERO},1.0,0.5,true)?;

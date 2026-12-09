@@ -1194,6 +1194,10 @@ struct Sim {
     world: Collision,
     tp: TaskParams,
     agent: Agent,
+    plus_network: delirium_physics::RoomNetwork,
+    plus_hazards: bool,
+    plus_recovery: bool,
+    plus_turn: bool,
     msgs: msg::State,
     paused: bool,
     speed: f32,
@@ -1814,6 +1818,7 @@ fn v3(x: Vec3) -> String {
 
 impl Sim {
     fn reset(&mut self) {
+        self.plus_network.reset();
         self.cuts.clear();
         self.jump = None;
         if self.hat.is_some() {
@@ -1850,6 +1855,7 @@ impl Sim {
     }
 
     fn reset_here(&mut self, was: Side) {
+        self.plus_network.reset();
         let start = self.ours();
         let hips = |s: &Side| (s.p(THIGH_L) + s.p(THIGH_R)) * 0.5;
         let (from, at) = (hips(&start), hips(&was));
@@ -6026,12 +6032,16 @@ fn load(a: &[String], args: &[String], game_dir: Option<&str>, script: VecDeque<
     NM.store(if xrt == "wilma" { delirium::nmrs::MARGE } else { delirium::nmrs::HOMER }, std::sync::atomic::Ordering::Relaxed);
     let agility = personality.as_deref().and_then(|t| t.lines().map(|l| l.split(',').map(str::trim).collect::<Vec<_>>())
         .find(|c| c.len() > 7 && c[0].eq_ignore_ascii_case(model)).and_then(|c| c[7].parse::<u8>().ok())).unwrap_or(3);
-    let weapons: Vec<Weapon> = wi.map(|t| delirium_data::weapons::read(&t)).unwrap_or_default();
+    let weapons: Vec<Weapon> = wi.map(|t| delirium_data::weapons::read(&t)).unwrap_or_else(own_weapons);
     let surfaces: Vec<(String, f32, f32)> = mats.as_deref().map(|t| {
         let f = delirium_data::vehicles::read_friction(t);
         *delirium::ragdoll::SURFACES.write().unwrap() = f.clone();
         t.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_alphabetic())).zip(f).map(|(l, [fr, el])| (l.split_whitespace().next().unwrap_or("").to_string(), fr, el)).collect()
-    }).unwrap_or_default();
+    }).unwrap_or_else(|| {
+        let own = [("DEFAULT", 1.0), ("BRICK_WALL", 1.0), ("CONCRETE", 1.0), ("WOOD", 0.8), ("METAL", 0.6)];
+        *delirium::ragdoll::SURFACES.write().unwrap() = own.iter().map(|s| [s.1, 0.1]).collect();
+        own.iter().map(|s| (s.0.to_string(), s.1, 0.1)).collect()
+    });
     let room = world::Room::new(surfaces, a.iter().position(|x| x == "--stage").and_then(|i| a.get(i + 1)).map_or("room", |s| s.as_str()));
     let map = game_dir.zip(a.iter().position(|x| x == "--map")).and_then(|(g, i)| {
         let v: Vec<f32> = a[i + 1].split(',').filter_map(|x| x.parse().ok()).collect();
@@ -6041,17 +6051,29 @@ fn load(a: &[String], args: &[String], game_dir: Option<&str>, script: VecDeque<
     let arg = |i: usize, env: &str| pos.get(i - 1).cloned().or_else(|| std::env::var(env).ok());
     let from_game = |rpf: &str, p: &str| game_dir.and_then(|g| archive(g, rpf, &[p]).pop().flatten());
     let bpath = arg(2, "NM_BUILD");
-    if game_dir.is_none() && bpath.is_none() && arg(1, "XRT").is_none() {
-        pick_game(args);
-    }
-    let Some(d) = arg(1, "XRT").map(|x| std::fs::read(&x).unwrap_or_else(|e| panic!("{x}: {e}")))
-        .or_else(|| from_game("xbox360.rpf", &format!("data/naturalmotion/{xrt}.xrt"))).filter(|_| bpath.is_some() || game_dir.is_some()) else {
-        eprintln!("usage: delirium-room <fred.xrt> <build.txt> [taskparams.txt] [--game <game dir>] [--script file]   (or env XRT, NM_BUILD, TP;");
-        eprintln!("       with --game and no XRT / NM_BUILD / TP, fred.xrt, Homer's body and taskparams.txt come out of the game's files)");
-        std::process::exit(2);
+    let own = if game_dir.is_none() && bpath.is_none() && arg(1, "XRT").is_none() {
+        let t = std::env::var("DELIRIUM_CHARACTER").ok().map(|p| std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p}: {e}")))
+            .unwrap_or_else(|| include_str!("../../delirium-sdk/src/homer-own.json").to_string());
+        NM.store(delirium::nmrs::HOMER, std::sync::atomic::Ordering::Relaxed);
+        Some(delirium_physics::character::Character::parse(&t).unwrap_or_else(|e| panic!("standalone character: {e}")))
+    } else { None };
+    let d = if let Some(c) = &own {
+        let (j,p,m,s) = c.asset();
+        delirium::nmrs::set(nm(),j,p,m,s);
+        Vec::new()
+    } else {
+        let d = arg(1, "XRT").map(|x| std::fs::read(&x).unwrap_or_else(|e| panic!("{x}: {e}")))
+            .or_else(|| from_game("xbox360.rpf", &format!("data/naturalmotion/{xrt}.xrt")))
+            .filter(|_| bpath.is_some() || game_dir.is_some()).expect("provide both XRT and NM_BUILD, or neither for standalone mode");
+        delirium::nmrs::load(nm(), &d);
+        d
     };
-    delirium::nmrs::load(nm(), &d);
     let (build, frames, getup) = match (&bpath, game_dir) {
+        _ if own.is_some() => {
+            let (b,f) = own.as_ref().and_then(|c| c.build()).expect("standalone character has no body");
+            let clips = getup::Clips::own(&b,&f);
+            (b,f,Some(clips))
+        }
         (Some(p), _) => {
             let (b, f) = Build::undump(&std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{p}: {e}")));
             let getup = game_dir.and_then(|g| getup::Clips::load(g, &b).map_err(|e| eprintln!("get-up clips: {e}")).ok());
@@ -6069,6 +6091,7 @@ fn load(a: &[String], args: &[String], game_dir: Option<&str>, script: VecDeque<
         let _ = std::fs::write(p, build.dump(&frames));
     }
     if let Some(dir) = a.iter().position(|x| x == "--export").and_then(|i| a.get(i + 1)) {
+        if own.is_some() { eprintln!("No original XRT in standalone mode; use NM_DUMP or the character JSON instead."); std::process::exit(2); }
         let put = |n: &str, d: &[u8]| std::fs::create_dir_all(dir).and_then(|_| std::fs::write(format!("{dir}/{n}"), d)).map_err(|e| eprintln!("{n}: {e}")).is_ok();
         let tp = from_game("common.rpf", "data/taskparams.txt");
         let ok = put("character.xrt", &d) & put("build.txt", build.dump(&frames).as_bytes()) & tp.is_some_and(|t| put("taskparams.txt", &t));
@@ -6106,13 +6129,15 @@ fn load(a: &[String], args: &[String], game_dir: Option<&str>, script: VecDeque<
         world.add_chunk(SNAP_CHUNK, &p, &t, &m);
     }
     let tp = arg(3, "TP").and_then(|p| std::fs::read_to_string(p).ok())
-        .or_else(|| from_game("common.rpf", "data/taskparams.txt").map(|d| String::from_utf8_lossy(&d).into_owned())).map_or_else(TaskParams::default, |t| delirium_data::taskparams::read(&t));
+        .or_else(|| from_game("common.rpf", "data/taskparams.txt").map(|d| String::from_utf8_lossy(&d).into_owned()))
+        .or_else(|| own.is_some().then(|| include_str!("taskparams-own.txt").to_string()))
+        .map_or_else(TaskParams::default, |t| delirium_data::taskparams::read(&t));
     let mut agent = Agent::new(&build, Ragdoll::new(&build, &frames, Vec3::ZERO), Quat::IDENTITY, 0.3);
     if script.is_empty() && !args.iter().any(|a| a == "--headless") {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos() | 1);
         agent.set_rng((t, t.rotate_left(16)));
     }
-    let mut sim = Sim { edit_level: false, level_change: 0, level_cmds: vec![], build, frames, world, tp, agent, msgs: msg::State::default(), paused: false, speed: 1.0, acc: 0.0, steps: 0, arrows: false,
+    let mut sim = Sim { plus_network: Default::default(), plus_hazards: own.is_some(), plus_recovery: own.is_some(), plus_turn: false, edit_level: false, level_change: 0, level_cmds: vec![], build, frames, world, tp, agent, msgs: msg::State::default(), paused: false, speed: 1.0, acc: 0.0, steps: 0, arrows: false,
                         shot_task: None, rand: Default::default(), sg_seed: 1, sg_aim: None,
                         log: VecDeque::new(), console: String::new(), script, typing: false,
                         weapons, weapon: 0, weak: false, param_edits: Default::default(), param_search: String::new(), param_changed_only: false, sel: 0, over_ui: false, held: true, cam_step: (0, Vec3::ZERO, Vec3::ZERO), floor_at: Vec2::ZERO,   show_ui: true, sens: 0.5, ui_scale: 1.0, dock_w: ui::DOCK_W.2, sidebar_auto: true, rec, health: 200.0, god: false, aim_gun: false, gun: Gun::default(), blast_task: None, burning: 0.0, shock: 0.0, charred: vec![], voxels: vec![], on_fire: None, hero_gun: false, hero_ots: true, ots_right: true, ots_dist: 2.0, ots: None, ots_on: false, passive: true, homer: None, homer_weapon: None, homer_wait: None, homer_wild: false, gun_ai: false, homer_combat: None, homer_guard: None, homer_rest: 0.0, ammo: 0, reloading: None, taxis: vec![], driving: false, pedals: (0.0, 0.0, false), car_tune: None, lean_stop: None, hurt: [0.0; 4], near_at: -9.0, near_last: -9.0, dived: false, no_dodge: false, dodge_gap: DODGE_GAP, look_stop: None, dodge_at: 0.0, dodging: false, look_after: None, fall: None, hold: None, airborne: false, wet: false, hero_alpha: 0.6, render_scale: 1.0, msaa: 4, msaa_max: 4, shadow_q: 3, frame_ms: 0.0, gpu: String::new(), gpu_now: String::new(), gpus: None, aa: AA_MSAA, smaa_q: 2, dlss_q: 0, fsr_q: 1, fsr_ok: false, xess_q: 1, xess_ok: false, sharpen: 0.0, sharp_by: [0.0; 9], ssao: 0, ao_strength: 1.0, bloom: 0.0, dof: 0.0, contact: 0.0, contact_k: 1.0, vignette: 0.0, lens: 0.0, chroma: 0.0, rt: 0, rt_ok: false, sky: 2, god_rays: false, restir: false, fire: 2, water_q: 1, real_fire: false, voxel_water: false, real_water: false, real_drain: false, pouring: false, real_surface: false, real_ripples: false, water_clear: true, wet_trail: true, water_impact: true, water_faucet: true, real_level: None, flow: vec![], hero_flow: vec![], water_caustics: false, water_spray: false, water_waves: false, water_pixels: false, water_haze: false, water_mirror: false, water_foam: false, water_mist: false, photons: false, water_fine: false, water_depth: true, water_relax: false, water_ghost: false, water_vort: false, water_spray_phys: false, safe: false, fire_light: true, fire_homer: false, shadow_filter: 0, water_wet: false, wet_film: false, wet_drips: false, sky_shade: false, water_traced: false, glass_tint: true, glass_shade: true, water_ripples: true, water_refract: false, flood: None, smoke: true, view_px: UVec2::ONE, defaults: String::new(), upscaler: UP_FSR1, dlss_ok: false, fps_limit: FPS_VSYNC, fullscreen: false, phys_thread: false, phys_queued: 0, render_thread: true, extra: false, extra_pick: 0x1ff, fire_react: true, dive: false, hang: None, was_fallen: false, curled: false, super_punch: false, partial: None, partial_r: 10.0, part: delirium::partial::Partial::new(delirium::partial::Mode::Legs), partial_mode: PARTIAL_PLANTED,  contact_air: vec![], contact_wait: vec![], contact_feet: vec![],   even: false, crush: None, cab_gas: 0.0, cam: None, look_z: 0.8, film: 0.0, photo: false, soft: true, shadows: true, sun_color: [1.0; 3], fill_k: 1.0, gun_reach: 1.0, gun_up: 0.0, gun_off: Vec3::ZERO, gun_aim_off: Vec3::ZERO, crane: None, crane_to: None, shadow: 0.0, strict: false, stairs_rolled: false, cam_head: false, cam_rig: None, spawn_at: None, tear_k: 1.0, sky_k: 1.0, kept_gun: None, cam_floor: f32::MIN, pov: false, film_vel: Vec3::ZERO, cam_prev: None, cam_vel: Vec3::ZERO, photo_pending: false, on_cue: vec![], photo_follow: false, detached: false, cam_at: None, cam_frame: None, right_at: None, cam2: None, cam2_queue: vec![], cam2_b: None, meat: None, meat_on: true, meat_wipe: false, skate3_bails: false, step_limit: false, carry_pushes: false, meat_screen: None, shot_scene: String::new(), photo_note: String::new(), script_walk: Vec3::ZERO, throw_speed: None, homer_shot: 0.0, hero_physics: true, hero_doll: None, tackle: None, cuts: vec![], hat: None, dismember: false, jump: None, steam: (0, vec![]), #[cfg(feature = "portal")] portal: portal::Portals::new(), click_at: None,
@@ -6122,11 +6147,43 @@ fn load(a: &[String], args: &[String], game_dir: Option<&str>, script: VecDeque<
                         horse_frag: std::env::var("HORSE_FRAG").unwrap_or_default(), ties: vec![], line_k: 1.0, line_leash: false, line_wrap: false, drag_hold: None, horse_hold: None, cam_horse: false, drag_len: 0.0, tie_hover: None, glow: vec![], rings: vec![], ripples: vec![], ripple_wait: vec![], tape: Default::default(), replay: None, throw_at: None, pops: vec![], pop_screen: vec![], show_pops: true, tab: ui::code(1, 0), sounds: vec![], sound: true, volume: [1.0, 1.0, 0.35, 0.015, 1.0], amb_theme: 0, blood: vec![], pixel_blood: true, gore: false, layers: true, wounds: vec![], show_ripples: false, infinite: false, fx_seed: 1, pointer: None, crowd_hp: vec![], car_hit: vec![], car_reacts: vec![], help: !help_seen(), auto_balance: true, dead: false, hero: None, skate: None, skate_link: skate_files::Link::new(), agility,
                         scene: None, switch_to: None, poke: POKE, hp_k: 1.0, wdmg: [None; 14], wforce: [None; 14], wspread: [None; 14], wrange: [None; 14], blast_dmg: BLAST_DAMAGE, fire_r: FIRE_R, fire_life: FIRE_LIFE, blast_k: 1.0, game_dir: game_dir.map(str::to_string), walk: true, relock: false, cam_locked: true, walk_dir: Vec3::ZERO, wander: Default::default(), getup_mode: 0, musc: None, learned: None, walk_learned: None, preview_on: false, preview: None, preview_wait: false, preview_keys: (false, false), script_jog: false, watch: None, bench: vec![], homer_id: 0, spawn_body: body, base, crowd_build, body, skin: saved_look(), ped_color: 0, part_colors: std::array::from_fn(|k| part_color(0, delirium_data::nm_asset::PARTS[k], 1.0).to_srgba().to_f32_array_no_alpha()), body_alpha: BODY_ALPHA, eyes: true, bone_skin: false, brows: true, skel: true, skel_style: 0, clean: false, sun_dir: saved_sun() };
     sim.auto_balance = sim.script.is_empty();
+    if own.is_some() { sim.ped_color=1; sim.part_colors=std::array::from_fn(|k| part_color(1,delirium_data::nm_asset::PARTS[k],1.0).to_srgba().to_f32_array_no_alpha()); }
     sim
 }
 
 thread_local! {
     static PEDS: std::cell::RefCell<std::collections::HashMap<&'static str, (Build, Vec<Transform>, Option<getup::Clips>)>> = Default::default();
+}
+
+fn own_weapons() -> Vec<Weapon> {
+    let gun = |name: &str, slot: &str, group: &str, force: f32, damage: f32, between: f32, clip: u32, accuracy: f32, range: f32| Weapon {
+        name: name.into(), fire: "INSTANT_HIT".into(), slot: slot.into(), group: group.into(), damage_type: "BULLET".into(),
+        flags: vec!["GUN".into(), "CAN_AIM".into()], force, damage, damage_fps: damage, between_shots: between, clip,
+        accuracy, accuracy_fps: accuracy, range, target_range: range, ..Default::default() };
+    vec![gun("PISTOL", "HANDGUN", "PISTOL_SMALL", 30.0, 25.0, 300.0, 17, 0.5, 50.0),
+         gun("MP5", "SMG", "SMG", 25.0, 15.0, 70.0, 30, 0.5, 50.0),
+         gun("AK47", "RIFLE", "RIFLE_ASSAULT", 45.0, 35.0, 130.0, 30, 0.5, 70.0),
+         gun("SHOTGUN", "SHOTGUN", "SHOTGUN", 90.0, 5.0, 1200.0, 8, 0.1, 35.0),
+         // The rest are OUR OWN guesses, scaled against the SDK's four above (not the game's numbers): a heavy pistol
+         // between the pistol and the rifle, a sniper rifle above the rifle, and what is swung or thrown.
+         gun("DEAGLE", "HANDGUN", "PISTOL_LARGE", 40.0, 40.0, 350.0, 9, 0.5, 60.0),
+         Weapon { accuracy_fps: 0.0, ..gun("SNIPERRIFLE", "SNIPER", "SNIPER", 70.0, 100.0, 400.0, 5, 0.0, 150.0) },
+         Weapon { fire: "PROJECTILE".into(), damage_type: "EXPLOSIVE".into(), ..gun("RLAUNCHER", "HEAVY", "HEAVY", 50.0, 100.0, 1000.0, 1, 0.0, 100.0) },
+         own_melee("UNARMED", &[], 30.0, 10.0),
+         own_melee("BASEBALLBAT", &["MELEE_CLUB"], 60.0, 25.0),
+         own_melee("KNIFE", &["MELEE_BLADE"], 25.0, 35.0),
+         own_thrown("GRENADE", "EXPLOSIVE", 100.0),
+         own_thrown("MOLOTOV", "FIRE", 20.0)]
+}
+/// MODIFIED (not in the original): a stand-in for something swung (see own_weapons).
+fn own_melee(name: &str, flags: &[&str], force: f32, damage: f32) -> Weapon {
+    Weapon { name: name.into(), fire: "MELEE".into(), slot: "MELEE".into(), group: "MELEE".into(), damage_type: "MELEE".into(),
+             flags: flags.iter().map(|f| f.to_string()).collect(), force, damage, damage_fps: damage, between_shots: 600.0, clip: 1, ..Default::default() }
+}
+/// MODIFIED (not in the original): a stand-in for something thrown; its throw speed and fuse stay the room's own.
+fn own_thrown(name: &str, kind: &str, damage: f32) -> Weapon {
+    Weapon { name: name.into(), fire: "PROJECTILE".into(), slot: "THROWN".into(), group: "THROWN".into(), damage_type: kind.into(),
+             flags: vec!["THROWN".into()], force: 50.0, damage, damage_fps: damage, between_shots: 1000.0, clip: 1, ..Default::default() }
 }
 
 pub static DECISIONS: std::sync::OnceLock<delirium_data::decision::Store> = std::sync::OnceLock::new();
@@ -6176,7 +6233,7 @@ fn main() {
             .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
         save_game(&f);
         f
-    }).or_else(saved_game);
+    }); // Standalone by default. Original assets are only loaded on explicit --game.
     let game_dir = game_dir.filter(|g| {
         !delirium_data::kv::FROM_GAME || numbers(g) || {
             eprintln!("{g}: this copy isn't a version Delirium reads its numbers from (a disc's key is fetched from the internet \
@@ -6184,6 +6241,11 @@ fn main() {
             false
         }
     });
+    if game_dir.is_none() {
+        let profile = std::env::var("DELIRIUM_NUMBERS").ok().map(|p| std::fs::read_to_string(&p).expect("DELIRIUM_NUMBERS"));
+        let missing = delirium_data::kv::unlock_own(profile.as_deref()).expect("standalone tuning profile");
+        eprintln!("Open Delirium++ no-game profile: {} unresolved optional slots", missing.len());
+    }
     if let (Some(g), true) = (game_dir.as_deref(), a.iter().any(|x| x == "--find-stairs")) {
         let meshes = map::load(g, Vec2::ZERO, 0.0).unwrap_or_else(|e| panic!("map: {e}"));
         for (c, n, lo, hi) in map::stairs(&meshes).iter().take(60) {
@@ -6282,7 +6344,7 @@ fn main() {
         o
     };
     app.add_plugins(plugins.set(bevy::app::TaskPoolPlugin { task_pool_options: pools }).set(WindowPlugin {
-            primary_window: Some(Window { title: "Delirium Physics Playroom".into(),
+            primary_window: Some(Window { title: "Open Delirium++ Playroom".into(),
                 resolution: if std::env::var_os("TEST_WIN").is_some() { (960, 540).into() } else { (1600, 900).into() },
                 position: std::env::var("TEST_WIN").ok().and_then(|v| v.parse::<i32>().ok()).map_or(WindowPosition::Automatic, |n| WindowPosition::At(IVec2::new(n % 2 * 960, n / 2 % 2 * 540 + 30))), resize_constraints: WindowResizeConstraints { min_width: 960.0, min_height: if std::env::var_os("TEST_WIN").is_some() { 400.0 } else { 640.0 }, ..default() },
                 desired_maximum_frame_latency: std::num::NonZero::new(1), ..default() }),
@@ -6644,7 +6706,7 @@ fn pick_game(args: &[String]) -> ! {
     let plugins = renderer(&mut app, None, false, true).0;
     app
         .add_plugins(plugins.set(WindowPlugin {
-            primary_window: Some(Window { title: "Delirium Physics Playroom".into(), resolution: (900, 460).into(), ..default() }),
+            primary_window: Some(Window { title: "Open Delirium++ Playroom".into(), resolution: (900, 460).into(), ..default() }),
             ..default()
         }))
         .add_plugins(EguiPlugin::default())
@@ -12195,6 +12257,28 @@ impl Sim {
             }
         }
         let learning = self.preview_frame() || learning;
+        // Same SDK protection/recovery policy, same Agent, no second solver.
+        // Rapier room toys are supplied to perception only; their actual
+        // collision impulses still come from the original room integration.
+        let sensed: Vec<_> = car.iter().cloned().chain(self.room.objs.iter().enumerate().map(|(j,o)| {
+            let (t,v)=self.room.obj(0,j);
+            let (_,r,kg,_)=(*world::KINDS())[o.kind];
+            let r=r*o.scale;
+            delirium::ragdoll::Obstacle { id: 100000+j as i32, at:t.translation, centre:t.translation, com:t.translation,
+                rot:t.rotation, half:if o.kind==3{Vec3::new(r,r,world::BARREL_HALF()*o.scale)}else{Vec3::splat(r)},
+                vel:v, inv_mass:1.0/(kg*self.room.weight*o.scale.powi(3)).max(0.01), ..Default::default() }
+        })).collect();
+        let locked = learning || self.held || self.dead || self.driving || self.shot_task.is_some()
+            || self.blast_task.is_some() || self.shock>0.0 || self.burning>0.0
+            || self.grab.is_some() || self.hold.is_some() || self.tackle.is_some()
+            || self.rises.iter().any(Option::is_some) || self.musc.is_some() || self.tasks || self.airborne;
+        self.plus_network.step(&mut self.agent,&self.build,&self.world,&sensed,&self.tp,
+            locked,self.dead,self.plus_hazards,self.plus_recovery,dt);
+        self.agent.bodyturn_host_lock(locked);
+        if self.plus_turn && !locked && self.walk_dir.with_z(0.0).length_squared()>1e-5 {
+            if self.agent.bodyturn_status()[0]==0.0 { let _=self.agent.bodyturn_configure(Default::default()); }
+            let _=self.agent.bodyturn_direction(self.walk_dir);
+        } else if self.agent.bodyturn_status()[0]!=0.0 { self.agent.bodyturn_stop(); }
         self.tackle_frame(1.0 / 60.0);
         self.partial_frame();
         self.contact_sounds();
@@ -12479,7 +12563,7 @@ fn ped_colour(k: &str) -> Option<(usize, f32)> {
     }
 }
 fn part_color(c: usize, name: &str, a: f32) -> Color {
-    let (red, blue) = (Color::srgba(0.85, 0.3, 0.25, a), Color::srgba(0.3, 0.45, 0.9, a));
+    let (red, blue) = (Color::srgba(0.85, 0.3, 0.25, a), Color::srgba(92.0/255.0, 120.0/255.0, 196.0/255.0, a));
     match c {
         1 => blue,
         2 => red,
