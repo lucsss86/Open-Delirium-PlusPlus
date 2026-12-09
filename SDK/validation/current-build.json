@@ -1,7 +1,18 @@
 {
-  "source_commit": "a6f17b31f8991989a49b3235c9e478b0bfe9f3d4",
-  "run_id": 47867786667,
-  "milestone": "footing-stable",
+  "source_commit": "a8c27342d0516fc2c3a1e06643f5d265a9d1f591",
+  "run_id": 48320128170,
+  "milestone": "native-wall-gaze-reach",
   "game_required": false,
-  "number_mode": "provisional"
+  "number_mode": "provisional",
+  "platforms": [
+    "android-arm64",
+    "linux-x86_64",
+    "windows-x86_64"
+  ],
+  "required_exports": 131,
+  "missing_exports": 0,
+  "validation_limitations": [
+    "Linux runtime tested; Android and Windows compiled and ABI-checked, not device-tested.",
+    "Strict orbiting-prop downward torso curl assertion remains failing."
+  ]
 }
