@@ -375,7 +375,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
                     if gap> -0.12 && shoulder_pos.distance(surface)<length+0.22 {
                         let pos=surface+normal*0.035;
                         targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,
-                            importance:1.0,stiffness:12.0,damping_ratio:1.0,wall:true,brace:true});
+                            importance:1.0,stiffness:12.0,damping_ratio:1.0,wall:true,brace:true,reach_hint:surface});
                         net.hazard_status[5+side]=3.0;
                     }
                     continue;
@@ -395,7 +395,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
                         if let Some(control)=hz::brace_control(dynamic,chest,velocity,hand_pos,point,object_velocity,shoulder_pos,p[11],contact,1.0){
                             net.hazard_status[5+side]=if control.cushion{2.0}else{1.0};
                             targets[side]=Some(nm::ProtectionTarget{position:control.position,normal,velocity:control.velocity,
-                                importance:control.importance,stiffness:control.stiffness,damping_ratio:control.damping_ratio,wall:false,brace:true});
+                                importance:control.importance,stiffness:control.stiffness,damping_ratio:control.damping_ratio,wall:false,brace:true,reach_hint:target});
                             continue;
                         }
                     }
@@ -414,9 +414,9 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
                     let height=(toward.dot(up)*0.22+0.10).clamp(-0.20,0.27);
                     let guard=chest+flat*0.27+up*height+right*side_sign*0.12;
                     let pos=shoulder_pos+(guard-shoulder_pos).clamp_length_max(length*0.78);
-                    targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,importance:p[12].max(output.shield*0.78).clamp(0.0,1.0),stiffness:0.0,damping_ratio:1.0,wall:false,brace:p[11]>0.10});
+                    targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,importance:p[12].max(output.shield*0.78).clamp(0.0,1.0),stiffness:0.0,damping_ratio:1.0,wall:false,brace:p[11]>0.10 || (p[12]>0.12&&object_velocity.length()>0.10&&target.distance(chest)<0.85),reach_hint:target});
                 }else if output.shield<1.0&&o.importance>0.0{
-                    targets[side]=Some(nm::ProtectionTarget{position:o.position,normal:o.normal,velocity:o.velocity,importance:o.importance,stiffness:0.0,damping_ratio:1.0,wall:false,brace:p[11]>0.05});
+                    targets[side]=Some(nm::ProtectionTarget{position:o.position,normal:o.normal,velocity:o.velocity,importance:o.importance,stiffness:0.0,damping_ratio:1.0,wall:false,brace:p[11]>0.05 || (p[12]>0.12&&object_velocity.length()>0.10&&target.distance(chest)<0.85),reach_hint:target});
                 }
             }
         }

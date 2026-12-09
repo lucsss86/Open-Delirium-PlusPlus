@@ -2,7 +2,7 @@
 //! muscular system. This is an integration adapter, not Morpheme's limb solver.
 use super::*;
 #[derive(Clone,Copy,Debug)]
-pub struct ProtectionTarget { pub position:Vec3,pub normal:Vec3,pub velocity:Vec3,pub importance:f32,pub stiffness:f32,pub damping_ratio:f32,pub wall:bool,pub brace:bool }
+pub struct ProtectionTarget { pub position:Vec3,pub normal:Vec3,pub velocity:Vec3,pub importance:f32,pub stiffness:f32,pub damping_ratio:f32,pub wall:bool,pub brace:bool,pub reach_hint:Vec3 }
 #[derive(Clone,Copy,Debug)]
 pub struct ProtectionHead {pub gaze:Vec3,pub velocity:Vec3,pub shift:Vec3,pub look_weight:f32,pub avoid_weight:f32}
 impl Agent {
@@ -44,6 +44,7 @@ impl Agent {
         // Only contribute the angular demand outside a comfortable arm cone.
         // Keep the pelvis and the original dynamic balancer in control.
         if self.balance.as_ref().is_some_and(|b| b.on()) && !self.fallen {
+            let chest=(frames[14].translation+frames[18].translation)*0.5;
             let up=Vec3::Z;
             let right=(frames[18].translation-frames[14].translation).with_z(0.0).normalize_or_zero();
             let forward=up.cross(right).normalize_or_zero();
@@ -62,9 +63,13 @@ impl Agent {
                     let pitch=(-d.z).atan2(d.with_z(0.0).length().max(0.06));
                     let outside=(yaw.abs()-0.42).max(0.0)*yaw.signum();
                     let hand_drop=(frames[shoulder].translation.z-frames[hand].translation.z).max(0.0);
-                    // The active arm's actual downward reach assists its target; a
-                    // low target alone cannot bend the torso if the arm has released.
-                    let down=(pitch-0.22).max(0.0).max((hand_drop/length.max(0.1)-0.38).max(0.0)*0.65);
+                    // Arm placement includes guard offsets. Do not mistake the
+                    // normally low resting hands or an interception offset for a
+                    // low object. Both an active reach and a below-chest object
+                    // are required; downward arm travel then controls the bend.
+                    let low=((chest.z-t.reach_hint.z-0.08)/0.34).clamp(0.0,1.0);
+                    let down=low*(pitch.max(0.0).max(hand_drop/length.max(0.1)*0.7)-0.10).max(0.0);
+                    let down=down.max(low*0.42*reach.clamp(0.0,1.0));
                     let w=t.importance*((reach-0.20)/0.65).clamp(0.0,1.0);
                     yaw_sum+=outside.clamp(-0.85,0.85)*w;
                     curl_sum+=down.clamp(0.0,0.75)*w;
@@ -72,7 +77,7 @@ impl Agent {
                 }
                 if weight>0.025 {
                     let yaw=(yaw_sum/weight.max(1.0)*0.48).clamp(-0.38,0.38);
-                    let curl=(curl_sum/weight.max(0.30)*0.62).clamp(0.0,0.34);
+                    let curl=(curl_sum/weight.max(0.20)*0.85).clamp(0.0,0.38);
                     let original=crate::nmrs::incoming_rows(&build.links,frames);
                     let mut pose=frames.to_vec();
                     for (k,fraction) in [(7usize,0.06f32),(8,0.23),(9,0.60),(10,1.0)] {
