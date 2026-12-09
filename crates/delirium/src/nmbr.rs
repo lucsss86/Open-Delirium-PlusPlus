@@ -112,7 +112,7 @@ fn contact(c: &Ctx, i: usize) -> Option<(Vec3, Vec3, i32)> {
     c.b.doll.hit[k]
 }
 
-fn brace_wrist(c: &mut Ctx, l: Limb, n: Vec3, side: f32) {
+pub(crate) fn brace_wrist(c: &mut Ctx, l: Limb, n: Vec3, side: f32) {
     use crate::nmdbm::sdot;
     let mut w = c.b.eff3(l.e[delirium_data::kv!(0 int)]);
     let (pa, pb, pc) = (w.m.a, w.m.c.vx(w.m.a), w.m.c);

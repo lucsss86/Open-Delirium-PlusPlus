@@ -20,11 +20,13 @@ mod bodyturn;
     unsafe{put(include_str!("homer-own.json"),buf,len)}
 }
 
+#[derive(Clone,Copy)]
+struct HazardGaze {id:i32,point:Vec3,centre:Vec3,velocity:Vec3,still:f32,missing:f32,weight:f32}
 #[derive(Default)]
 pub(crate) struct NativeNetwork {
     sensor:NativeSensors,enabled:bool,auto_hazard:bool,brace_enabled:bool,brace_doing:[bool;2],hazard_status:[f32;8],external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
     arms:[PlacementState;2],head_avoid:HeadAvoid,hazard_state:HazardState,shield:ShieldManagement,
-    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,
+    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
     shield_pose:Vec<Transform>,status:[f32;12],
@@ -45,7 +47,7 @@ pub unsafe extern "C" fn nm_agent_network_enable(a:*mut NmAgent,on:i32)->i32{
     a.more.network.enabled=on!=0;
     // The authored automatic dodge is never part of this network.
     a.more.xr&=!NM_XR_DODGE;
-    if on==0{a.agent.set_protection_targets([None;2]);a.more.network.hazard=None}
+    if on==0{a.agent.set_protection_targets([None;2]);a.more.network.hazard=None;a.more.network.gaze_track=None;a.agent.set_protection_head(None)}
     0
 }
 #[unsafe(no_mangle)]
@@ -81,7 +83,7 @@ pub unsafe extern "C" fn nm_agent_hazard_awareness(a:*mut NmAgent,on:i32,object_
     if on!=0{let code=unsafe{nm_agent_network_enable(a,1)};if code!=0{return code}}
     let a=agent!(a);a.more.network.auto_hazard=on!=0;
     a.more.network.brace_enabled=object_bracing!=0;a.more.network.brace_doing=[false;2];
-    a.more.network.hazard_status=[0.0;8];a.more.network.sensor=NativeSensors::default();a.agent.set_protection_targets([None;2]);0
+    a.more.network.hazard_status=[0.0;8];a.more.network.sensor=NativeSensors::default();a.more.network.gaze_track=None;a.agent.set_protection_head(None);a.agent.set_protection_targets([None;2]);0
 }
 /// Native diagnostics: enabled, selected shape ID, impact time, urgency,
 /// multiple unbraceable impacts, left/right phase (0 off,1 intercept,2 cushion),
@@ -192,7 +194,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     if !net.enabled||lock{
         // Do not issue stop messages or remove another owner's follows.
         net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
-        net.sensor=NativeSensors::default();net.wall_latch=None;
+        net.sensor=NativeSensors::default();net.wall_latch=None;net.gaze_track=None;
         net.stable=0.0;net.down=0.0;net.arm_targets=[None;2];net.arm_weights=[0.0;2];
         net.was_balancing=agent.balancing()&&!agent.fallen;
         return;
@@ -271,6 +273,49 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             net.wall_latch=Some((id,p,left-dt));
         }else{net.wall_latch=None;}
     }
+    // Attention is a separate owner from arm protection. Retain the same
+    // moving obstacle between prediction misses, even during balance stepping.
+    if let Some((id,p))=hazard {
+        let point=Vec3::from_slice(&p[0..3]);
+        let centre=obstacles.iter().find(|o|o.id==id).map_or(point,|o|o.at);
+        if p[11].max(p[12])>0.05 && net.gaze_track.is_none_or(|g|g.id!=id) {
+            net.gaze_track=Some(HazardGaze{id,point,centre,velocity:Vec3::from_slice(&p[6..9]),still:0.0,missing:0.0,weight:0.0});
+        }
+    }
+    if let Some(mut g)=net.gaze_track {
+        let packet=hazard.filter(|(id,_)|*id==g.id).map(|(_,p)|p);
+        let mut moving=false;
+        if let Some(o)=obstacles.iter().find(|o|o.id==g.id) {
+            let point=hz::nearest_on_box(o,chest);
+            let v=o.vel+o.spin.cross(point-o.com);
+            moving=v.length()>0.075 || o.at.distance(g.centre)>0.002;
+            g.point=point;g.centre=o.at;g.velocity=v;g.missing=0.0;
+        } else if let Some(p)=packet {
+            let point=Vec3::from_slice(&p[0..3]);
+            let v=Vec3::from_slice(&p[6..9]);
+            moving=v.length()>0.075 || point.distance(g.point)>0.012;
+            g.point=point;g.centre=point;g.velocity=v;g.missing=0.0;
+        } else {
+            g.missing+=dt;g.velocity=Vec3::ZERO;
+        }
+        g.still=if moving{0.0}else{g.still+dt};
+        let distance=chest.distance(g.point);
+        let spatial=(1.0-(distance-0.65).max(0.0)/1.55).clamp(0.0,1.0);
+        let temporal=(1.0-(g.still-0.65).max(0.0)/1.35).clamp(0.0,1.0);
+        let present=(1.0-(g.missing-0.15).max(0.0)/0.65).clamp(0.0,1.0);
+        let want=spatial*temporal*present;
+        let rate=if want>g.weight{14.0}else{4.0};
+        g.weight+=(want-g.weight)*(1.0-(-rate*dt).exp());
+        if g.weight>0.008 || want>0.0 {
+            let (shift,avoid)=if let Some(p)=packet {
+                let normal=Vec3::from_slice(&p[3..6]).normalize_or(-forward);
+                head_avoid(&mut net.head_avoid,frames[12].translation,g.point,normal,p[12].max(p[11]),0.5,dt)
+            } else {(Vec3::ZERO,0.0)};
+            agent.set_protection_head(Some(nm::ProtectionHead{gaze:g.point+g.velocity*0.12,velocity:g.velocity,
+                shift,look_weight:g.weight,avoid_weight:avoid*budget}));
+            net.gaze_track=Some(g);
+        }else{net.gaze_track=None;}
+    }
     let mut targets=[None;2];
     let mut shield_importance=0.0;let mut shield_direction=Vec3::ZERO;
     if let Some((id,p))=hazard{
@@ -288,26 +333,25 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         net.hazard_status[1]=id as f32;net.hazard_status[2]=p[10];net.hazard_status[3]=p[11];net.hazard_status[4]=p[13];
         net.status[6]=output.hazardousness;net.status[7]=output.time_to_impact;
         shield_importance=output.shield;shield_direction=output.direction;
-        // Supplied HeadAvoid spatial separation / importance; original source
-        // default radius is 0.5m. Delirium neck effectors supply the actuator.
-        let (shift,avoid)=head_avoid(&mut net.head_avoid,frames[12].translation,target,normal,p[12].max(p[11]),0.5,dt);
-        agent.set_protection_head(Some(nm::ProtectionHead{gaze:target+object_velocity*0.5,velocity:object_velocity,
-            shift,look_weight:p[12].max(p[11]).clamp(0.0,1.0)*budget,avoid_weight:avoid*budget}));
         {
             for side in 0..2{
                 let (shoulder,elbow,hand)=if side==0{(14,15,16)}else{(18,19,20)};
                 let shoulder_pos=frames[shoulder].translation;
                 let length=shoulder_pos.distance(frames[elbow].translation)+frames[elbow].translation.distance(frames[hand].translation);
-                // Wall variant of the same native physical arm targets. No delayed
-                // blend-in, no persistent grab; use the actual contact plane.
+                // Original brace-style independent wall contact requests. Project
+                // each shoulder to the actual surface, not a shared point clamped
+                // back toward the body. Delirium IK handles the reachable length.
                 if instant_wall && agent.doll.gone&(1<<hand)==0 && !agent.doll.part_constrained(hand) {
-                    let side_sign=if side==0{-1.0}else{1.0};
-                    let along=right-normal*right.dot(normal);
-                    let place=target+along.normalize_or_zero()*side_sign*0.14+normal*0.025;
-                    let pos=shoulder_pos+(place-shoulder_pos).clamp_length_max(length*0.92);
-                    targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,
-                        importance:0.95,stiffness:12.0,damping_ratio:1.0});
-                    net.hazard_status[5+side]=3.0;
+                    let base=shoulder_pos+Vec3::Z*(-0.045);
+                    let place=base-normal*(base-target).dot(normal);
+                    let surface=obstacles.iter().find(|o|o.id==id).map_or(place,|o|hz::nearest_on_box(o,place));
+                    let gap=(shoulder_pos-surface).dot(normal);
+                    if gap> -0.12 && shoulder_pos.distance(surface)<length+0.22 {
+                        let pos=surface+normal*0.035;
+                        targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,
+                            importance:1.0,stiffness:12.0,damping_ratio:1.0,wall:true,brace:true});
+                        net.hazard_status[5+side]=3.0;
+                    }
                     continue;
                 }
                 // Connected original ArmBrace geometry adjustment, intercept and
@@ -325,7 +369,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
                         if let Some(control)=hz::brace_control(dynamic,chest,velocity,hand_pos,point,object_velocity,shoulder_pos,p[11],contact,1.0){
                             net.hazard_status[5+side]=if control.cushion{2.0}else{1.0};
                             targets[side]=Some(nm::ProtectionTarget{position:control.position,normal,velocity:control.velocity,
-                                importance:control.importance,stiffness:control.stiffness,damping_ratio:control.damping_ratio});
+                                importance:control.importance,stiffness:control.stiffness,damping_ratio:control.damping_ratio,wall:false,brace:true});
                             continue;
                         }
                     }
@@ -344,9 +388,9 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
                     let height=(toward.dot(up)*0.22+0.10).clamp(-0.20,0.27);
                     let guard=chest+flat*0.27+up*height+right*side_sign*0.12;
                     let pos=shoulder_pos+(guard-shoulder_pos).clamp_length_max(length*0.78);
-                    targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,importance:p[12].max(output.shield*0.78).clamp(0.0,1.0),stiffness:0.0,damping_ratio:1.0});
+                    targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,importance:p[12].max(output.shield*0.78).clamp(0.0,1.0),stiffness:0.0,damping_ratio:1.0,wall:false,brace:p[11]>0.10});
                 }else if output.shield<1.0&&o.importance>0.0{
-                    targets[side]=Some(nm::ProtectionTarget{position:o.position,normal:o.normal,velocity:o.velocity,importance:o.importance,stiffness:0.0,damping_ratio:1.0});
+                    targets[side]=Some(nm::ProtectionTarget{position:o.position,normal:o.normal,velocity:o.velocity,importance:o.importance,stiffness:0.0,damping_ratio:1.0,wall:false,brace:p[11]>0.05});
                 }
             }
         }
@@ -380,7 +424,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         if let Some(t)=targets[side]{net.arm_targets[side]=Some(t);}
         let rate=if demand>0.50&&desired<net.arm_weights[side]{18.0}else if desired>net.arm_weights[side]{13.0}else{5.0};
         if instant_wall && targets[side].is_some() {
-            net.arm_weights[side]=desired.max(0.55);
+            net.arm_weights[side]=desired.max(0.88);
         } else {
             net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt).exp());
         }
@@ -489,12 +533,24 @@ fn sense_hazard(agent:&Agent,world:&Collision,obstacles:&[Obstacle],frames:&[Tra
     // Original acceleration-driven possibleFutureHazard selection. The bridge
     // estimates acceleration from consecutive native velocities (not PhysX's
     // original smoothed environment-patch acceleration).
-    obstacles.iter().filter_map(|o|{
+    let passive=obstacles.iter().filter_map(|o|{
         let point=hz::nearest_on_box(o,chest);
         let (score,importance)=hz::passive_score(point,chest,accelerations[&o.id],chest_acc,
             if supported{Vec3::Z}else{Vec3::ZERO},1.0,0.5,true)?;
         let normal=(chest-point).normalize_or_zero();let v=o.vel+o.spin.cross(point-o.com);
         Some((score,(o.id,[point.x,point.y,point.z,normal.x,normal.y,normal.z,v.x,v.y,v.z,
             if o.inv_mass>0.0{1.0/o.inv_mass}else{1e10},1.0,0.0,importance,0.0])))
-    }).max_by(|a,b|a.0.total_cmp(&b.0)).map(|(_,h)|h)
+    }).max_by(|a,b|a.0.total_cmp(&b.0)).map(|(_,h)|h);
+    // Close, tangentially moving props can disturb an actor without an imminent collision.
+    // Treat them as lower-priority arm placement targets, not fake impact predictions.
+    passive.filter(|(_,p)|p[12]>0.20).or_else(||obstacles.iter().filter_map(|o|{
+        let point=hz::nearest_on_box(o,chest);let d=chest.distance(point);
+        let v=o.vel+o.spin.cross(point-o.com);
+        if d>0.90 || v.length()<0.10{return None}
+        let n=(chest-point).normalize_or_zero();if n.length_squared()<0.5{return None}
+        let weight=(1.0-d/0.90).clamp(0.0,1.0)*(v.length()/0.40).clamp(0.0,1.0);
+        if weight<0.04{return None}
+        Some((weight,(o.id,[point.x,point.y,point.z,n.x,n.y,n.z,v.x,v.y,v.z,
+            if o.inv_mass>0.0{1.0/o.inv_mass}else{1e10},0.65,weight*0.55,weight,0.0])))
+    }).max_by(|a,b|a.0.total_cmp(&b.0)).map(|(_,h)|h)).or(passive)
 }

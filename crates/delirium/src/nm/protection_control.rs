@@ -2,7 +2,7 @@
 //! muscular system. This is an integration adapter, not Morpheme's limb solver.
 use super::*;
 #[derive(Clone,Copy,Debug)]
-pub struct ProtectionTarget { pub position:Vec3,pub normal:Vec3,pub velocity:Vec3,pub importance:f32,pub stiffness:f32,pub damping_ratio:f32 }
+pub struct ProtectionTarget { pub position:Vec3,pub normal:Vec3,pub velocity:Vec3,pub importance:f32,pub stiffness:f32,pub damping_ratio:f32,pub wall:bool,pub brace:bool }
 #[derive(Clone,Copy,Debug)]
 pub struct ProtectionHead {pub gaze:Vec3,pub velocity:Vec3,pub shift:Vec3,pub look_weight:f32,pub avoid_weight:f32}
 impl Agent {
@@ -40,46 +40,39 @@ impl Agent {
                 }
             }
         }
-        // Add a small, contact-directed torso response to the existing balance
-        // motor targets. Smoothed arm importance is already budgeted against
-        // stepping demand by the native hazard network, so this fades with it.
-        // No pelvis/root force, no animation takeover, and no fixed world yaw.
+        // Arm reach drives the extra spine motion, not the head's attention.
+        // Only contribute the angular demand outside a comfortable arm cone.
+        // Keep the pelvis and the original dynamic balancer in control.
         if self.balance.as_ref().is_some_and(|b| b.on()) && !self.fallen {
-            let chest=(frames[14].translation+frames[18].translation)*0.5;
             let up=Vec3::Z;
-            let forward=(-body.pmat(10).m.c).with_z(0.0).normalize_or_zero();
+            let right=(frames[18].translation-frames[14].translation).with_z(0.0).normalize_or_zero();
+            let forward=up.cross(right).normalize_or_zero();
             if forward.length_squared()>0.5 {
                 let side_axis=up.cross(forward).normalize_or_zero();
-                let mut weight=0.0f32;
-                let mut direction=Vec3::ZERO;
-                let mut low=0.0f32;
-                for t in self.protection_targets.into_iter().flatten() {
-                    let w=t.importance.clamp(0.0,1.0);
-                    let delta=t.position-chest;
-                    direction+=delta.with_z(0.0).normalize_or_zero()*w;
-                    low+=(-delta.z/0.55).clamp(0.0,1.0)*w;
-                    weight+=w;
-                }
-                // Passive nearby moving objects can earn a modest torso turn
-                // even when the hands are not currently reaching. Use the
-                // actual sensed object direction, not just compact hand targets.
-                if let Some(t)=self.protection_head {
-                    let w=t.look_weight.clamp(0.0,1.0)*0.8;
-                    let delta=t.gaze-chest;
-                    direction+=delta.with_z(0.0).normalize_or_zero()*w;
-                    low+=(-delta.z/0.55).clamp(0.0,1.0)*w;
+                let (mut yaw_sum,mut curl_sum,mut weight)=(0.0f32,0.0f32,0.0f32);
+                for (side,t) in self.protection_targets.iter().enumerate() {
+                    let Some(t)=t.filter(|t|t.brace&&!t.wall&&t.importance>0.04) else{continue};
+                    let (shoulder,elbow,hand)=if side==0{(14,15,16)}else{(18,19,20)};
+                    if [shoulder,elbow,hand].iter().any(|&k|self.doll.gone&(1<<k)!=0||self.doll.part_constrained(k)){continue}
+                    let d=t.position-frames[shoulder].translation;
+                    let length=frames[shoulder].translation.distance(frames[elbow].translation)+frames[elbow].translation.distance(frames[hand].translation);
+                    let reach=(d.length()/length.max(0.1)).clamp(0.0,1.2);
+                    let direction=d.with_z(0.0).normalize_or_zero();
+                    let yaw=forward.cross(direction).dot(up).atan2(forward.dot(direction));
+                    let pitch=(-d.z).atan2(d.with_z(0.0).length().max(0.06));
+                    let outside=(yaw.abs()-0.42).max(0.0)*yaw.signum();
+                    let down=(pitch-0.30).max(0.0);
+                    let w=t.importance*((reach-0.20)/0.65).clamp(0.0,1.0);
+                    yaw_sum+=outside.clamp(-0.85,0.85)*w;
+                    curl_sum+=down.clamp(0.0,0.75)*w;
                     weight+=w;
                 }
                 if weight>0.025 {
-                    let strength=(weight*0.5).clamp(0.0,1.0);
-                    let toward=direction.normalize_or_zero();
-                    // Mild shoulder turn toward side impacts; forward curl is
-                    // greater for low props. Total angles are deliberately small.
-                    let yaw=(forward.cross(toward).dot(up)*0.52).clamp(-0.52,0.52)*strength;
-                    let curl=(0.055+0.19*(low/weight).clamp(0.0,1.0))*strength;
+                    let yaw=(yaw_sum/weight.max(1.0)*0.48).clamp(-0.38,0.38);
+                    let curl=(curl_sum/weight.max(1.0)*0.40).clamp(0.0,0.30);
                     let original=crate::nmrs::incoming_rows(&build.links,frames);
                     let mut pose=frames.to_vec();
-                    for (k,fraction) in [(7usize,0.08f32),(8,0.26),(9,0.62),(10,1.0)] {
+                    for (k,fraction) in [(7usize,0.06f32),(8,0.23),(9,0.60),(10,1.0)] {
                         if self.doll.gone&(1<<k)==0 && !self.doll.part_constrained(k) {
                             let q=Quat::from_axis_angle(up,yaw*fraction)*Quat::from_axis_angle(side_axis,curl*fraction);
                             pose[k].rotation=q*pose[k].rotation;
@@ -92,7 +85,7 @@ impl Agent {
                         let before=ch.incoming_angle(j,&original);
                         let after=ch.incoming_angle(j,&changed);
                         for axis in 0..3 {
-                            let delta=(after[axis]-before[axis]).clamp(-0.20,0.20);
+                            let delta=(after[axis]-before[axis]).clamp(-0.14,0.14);
                             ch.eff[j].desired[axis]+=delta;
                         }
                     }
@@ -105,11 +98,22 @@ impl Agent {
             if l.p.iter().any(|&p|self.doll.gone&(1<<p)!=0||self.doll.part_constrained(p)){continue}
             let old:Vec<_>=l.e.iter().map(|&j|ch.eff[j].desired).collect();
             let sign=if side==0{1.0}else{-1.0};
-            crate::nmdbm::limb_ik(&body,ch,l.e[1],l.e[2],l.p[0],l.p[3],t.position,0.0,0.0,sign,1.0,t.velocity,None);
-            crate::nmpa::share(ch,frames,l.e[0],l.e[1]);
-            let mut output=crate::nmshot::Out::default();
-            let mut ctx=crate::nmshot::Ctx::new(ch,&body,&mut output,false);
-            crate::nmshot::Shot::wrist(&mut ctx,l,t.position,t.normal,sign);
+            if t.wall {
+                // Reuse the original Delirium Brace::reach_arms convention:
+                // native elbow lead, clavicle follow and palm-normal wrist.
+                let normal=self.doll.hit[l.p[3]].map(|(_,n,_)|n).filter(|n|n.dot(t.normal)>0.5).unwrap_or(t.normal);
+                crate::nmdbm::limb_ik(&body,ch,l.e[1],l.e[2],l.p[0],l.p[3],t.position,0.0,1.0,sign,1.0,self.doll.vel(l.p[0]).0,None);
+                crate::nmcf::clav_follow(ch,l.e[0],l.e[1]);
+                let mut output=crate::nmshot::Out::default();
+                let mut ctx=crate::nmshot::Ctx::new(ch,&body,&mut output,false);
+                crate::nmbr::brace_wrist(&mut ctx,l,normal,sign);
+            }else{
+                crate::nmdbm::limb_ik(&body,ch,l.e[1],l.e[2],l.p[0],l.p[3],t.position,0.0,0.0,sign,1.0,t.velocity,None);
+                crate::nmpa::share(ch,frames,l.e[0],l.e[1]);
+                let mut output=crate::nmshot::Out::default();
+                let mut ctx=crate::nmshot::Ctx::new(ch,&body,&mut output,false);
+                crate::nmshot::Shot::wrist(&mut ctx,l,t.position,t.normal,sign);
+            }
             for (&j,before) in l.e.iter().zip(old){
                 for k in 0..3{ch.eff[j].desired[k]=before[k]+(ch.eff[j].desired[k]-before[k])*t.importance;}
                 if t.stiffness>0.0 {
