@@ -61,7 +61,10 @@ impl Agent {
                     let yaw=forward.cross(direction).dot(up).atan2(forward.dot(direction));
                     let pitch=(-d.z).atan2(d.with_z(0.0).length().max(0.06));
                     let outside=(yaw.abs()-0.42).max(0.0)*yaw.signum();
-                    let down=(pitch-0.30).max(0.0);
+                    let hand_drop=(frames[shoulder].translation.z-frames[hand].translation.z).max(0.0);
+                    // The active arm's actual downward reach assists its target; a
+                    // low target alone cannot bend the torso if the arm has released.
+                    let down=(pitch-0.22).max(0.0).max((hand_drop/length.max(0.1)-0.38).max(0.0)*0.65);
                     let w=t.importance*((reach-0.20)/0.65).clamp(0.0,1.0);
                     yaw_sum+=outside.clamp(-0.85,0.85)*w;
                     curl_sum+=down.clamp(0.0,0.75)*w;
@@ -69,7 +72,7 @@ impl Agent {
                 }
                 if weight>0.025 {
                     let yaw=(yaw_sum/weight.max(1.0)*0.48).clamp(-0.38,0.38);
-                    let curl=(curl_sum/weight.max(1.0)*0.40).clamp(0.0,0.30);
+                    let curl=(curl_sum/weight.max(0.30)*0.62).clamp(0.0,0.34);
                     let original=crate::nmrs::incoming_rows(&build.links,frames);
                     let mut pose=frames.to_vec();
                     for (k,fraction) in [(7usize,0.06f32),(8,0.23),(9,0.60),(10,1.0)] {
@@ -85,7 +88,7 @@ impl Agent {
                         let before=ch.incoming_angle(j,&original);
                         let after=ch.incoming_angle(j,&changed);
                         for axis in 0..3 {
-                            let delta=(after[axis]-before[axis]).clamp(-0.14,0.14);
+                            let delta=(after[axis]-before[axis]).clamp(-0.18,0.18);
                             ch.eff[j].desired[axis]+=delta;
                         }
                     }

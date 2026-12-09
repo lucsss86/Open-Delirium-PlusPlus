@@ -314,7 +314,8 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             agent.set_protection_head(Some(nm::ProtectionHead{gaze:g.point+g.velocity*0.12,velocity:g.velocity,
                 shift,look_weight:g.weight,avoid_weight:avoid*budget}));
             net.gaze_track=Some(g);
-        }else{net.gaze_track=None;}
+        }else if g.missing>0.8 || distance>2.2 {net.gaze_track=None;}
+        else {net.gaze_track=Some(g);}
     }
     let mut targets=[None;2];
     let mut shield_importance=0.0;let mut shield_direction=Vec3::ZERO;
