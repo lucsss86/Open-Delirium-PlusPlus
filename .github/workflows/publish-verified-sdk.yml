@@ -1,0 +1,90 @@
+name: Publish verified native SDK binaries
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-verified-sdk.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-verified-native-sdk
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SDK_SOURCE: a8c27342d0516fc2c3a1e06643f5d265a9d1f591
+      SDK_RUN: '48320128170'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify source and successful platform builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SDK_RUN" --jq .head_sha)" = "$SDK_SOURCE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SDK_RUN" --jq .conclusion)" = success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SDK_RUN/jobs" --jq '.jobs[] | [.name,.conclusion] | @tsv' > /tmp/sdk-jobs
+          for job in native windows godot-bridges; do
+            grep -Fx "$(printf '%s\tsuccess' "$job")" /tmp/sdk-jobs
+          done
+          git merge-base --is-ancestor "$SDK_SOURCE" HEAD
+          git diff --exit-code "$SDK_SOURCE" HEAD -- Cargo.toml Cargo.lock crates vendor
+      - uses: actions/download-artifact@v4
+        with:
+          name: bodyturn-sdk
+          run-id: '48320128170'
+          github-token: ${{ github.token }}
+          path: /tmp/verified-native
+      - uses: actions/download-artifact@v4
+        with:
+          name: bodyturn-windows-sdk
+          run-id: '48320128170'
+          github-token: ${{ github.token }}
+          path: /tmp/verified-windows
+      - name: Install and verify the exact Sandbox-tested binaries
+        run: |
+          set -euo pipefail
+          mkdir -p SDK/bin/android SDK/bin/linux SDK/bin/windows
+          cp /tmp/verified-native/android/libdelirium_room.so SDK/bin/android/
+          cp /tmp/verified-native/linux/libdelirium_room.so SDK/bin/linux/
+          cp /tmp/verified-windows/delirium_physics.dll SDK/bin/windows/
+          cd SDK
+          cat > SHA256SUMS <<'EOF'
+          0e9c7fbc0894732414a046b03cba4d1e3463dbbcf26c6f1d07569cf49d199413  bin/android/libdelirium_room.so
+          0f01fe600aed3a9e394916b37a7fecaa93aee80426136f72b97ad04bea627eef  bin/linux/libdelirium_room.so
+          377a6c64579a18e69596df9c485bd41ca415edf02708971262a9e852b097eb16  bin/windows/delirium_physics.dll
+          EOF
+          sha256sum -c SHA256SUMS
+      - name: Record build identity and limitations
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path("SDK/validation/current-build.json")
+          data = json.loads(p.read_text())
+          data.update(source_commit=os.environ["SDK_SOURCE"], run_id=int(os.environ["SDK_RUN"]), milestone="native-wall-gaze-reach", game_required=False, number_mode="provisional", platforms=["android-arm64", "linux-x86_64", "windows-x86_64"], required_exports=131, missing_exports=0, validation_limitations=["Linux runtime tested; Android and Windows compiled and ABI-checked, not device-tested.", "Strict orbiting-prop downward torso curl assertion remains failing."])
+          p.write_text(json.dumps(data, indent=2) + "\n")
+          p = Path("SDK/README.md")
+          text = p.read_text()
+          old = "The checked-in `bin/` libraries match the tested native footing SDK from [run 47867786667](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47867786667), source commit `a6f17b31f8991989a49b3235c9e478b0bfe9f3d4`."
+          new = "The checked-in `bin/` libraries match the native wall, persistent hazard gaze and arm-reach protection SDK from [run 48320128170](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/48320128170), source commit `a8c27342d0516fc2c3a1e06643f5d265a9d1f591`. All three platform builds passed and all 131 required exports were present. Linux runtime tests confirm gaze retention/release, bracing and balance; the strict downward torso curl assertion still fails. Android and Windows are not device-tested. See the [Sandbox validation](https://github.com/lucsss86/Delirium-Sandbox/blob/f6dfbc46ed73220d55f15b130ab5f6700779fd91/docs/wilma-idle-hazard-update.md)."
+          if old in text:
+              p.write_text(text.replace(old, new, 1))
+          elif new not in text:
+              raise SystemExit("SDK README build identity changed; refusing to overwrite.")
+          PY
+      - name: Commit verified SDK files only
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f SDK/bin/android/libdelirium_room.so SDK/bin/linux/libdelirium_room.so SDK/bin/windows/delirium_physics.dll SDK/SHA256SUMS SDK/validation/current-build.json SDK/README.md
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish verified native SDK binaries from a8c2734"
+          git push origin HEAD:main
