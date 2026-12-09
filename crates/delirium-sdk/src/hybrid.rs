@@ -24,7 +24,7 @@ mod bodyturn;
 pub(crate) struct NativeNetwork {
     sensor:NativeSensors,enabled:bool,auto_hazard:bool,brace_enabled:bool,brace_doing:[bool;2],hazard_status:[f32;8],external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
     arms:[PlacementState;2],head_avoid:HeadAvoid,hazard_state:HazardState,shield:ShieldManagement,
-    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,
+    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
     shield_pose:Vec<Transform>,status:[f32;12],
@@ -192,7 +192,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     if !net.enabled||lock{
         // Do not issue stop messages or remove another owner's follows.
         net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
-        net.sensor=NativeSensors::default();
+        net.sensor=NativeSensors::default();net.wall_latch=None;
         net.stable=0.0;net.down=0.0;net.arm_targets=[None;2];net.arm_weights=[0.0;2];
         net.was_balancing=agent.balancing()&&!agent.fallen;
         return;
@@ -239,16 +239,44 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
     let chest=(frames[14].translation+frames[18].translation)*0.5;
     let auto=if net.auto_hazard {sense_hazard(agent,world,obstacles,&frames,chest,velocity,feet,&mut net.sensor,dt)}else{None};
-    let hazard=auto.or_else(||net.hazard.filter(|_|net.age<0.25));
-    let mut targets=[None;2];
+    let mut hazard=auto.or_else(||net.hazard.filter(|_|net.age<0.25));
+    // Distinguish a stationary wall plane from a moving prop. Box adapters
+    // can report infinite effective mass even for host-driven moving objects.
+    let is_wall=|id:i32,p:&[f32;14]| {
+        let normal=Vec3::from_slice(&p[3..6]);
+        let stationary=Vec3::from_slice(&p[6..9]).length_squared()<0.04;
+        let plane=id<0 || obstacles.iter().find(|o|o.id==id).is_some_and(|o|
+            o.half.z>=0.5 && o.half.x.max(o.half.y)>=0.55 && o.vel.length_squared()<0.04 && o.spin.length_squared()<0.04);
+        net.brace_enabled && stationary && plane && p[9]>=1e9 && normal.z.abs()<0.45
+    };
+    if let Some((id,p))=hazard {
+        let normal=Vec3::from_slice(&p[3..6]).normalize_or_zero();
+        let closing=(-velocity.dot(normal)).max(0.0);
+        if is_wall(id,&p) && p[10]<0.22 && closing>0.30 && p[11]>0.05 {
+            net.wall_latch=Some((id,p,0.28));
+        }
+    }
     let mut instant_wall=false;
+    if let Some((id,mut p,left))=net.wall_latch {
+        let normal=Vec3::from_slice(&p[3..6]).normalize_or_zero();
+        let target=Vec3::from_slice(&p[0..3]);
+        let gap=(chest-target).dot(normal);
+        let wall_still_exists=id==i32::MIN||obstacles.iter().any(|o|o.id==id);
+        if left>0.0 && wall_still_exists && is_wall(id,&p) && gap.abs()<0.78
+            && hazard.is_none_or(|(other,_)|other==id) {
+            let point=chest-normal*gap;
+            p[0..3].copy_from_slice(&point.to_array());
+            p[10]=0.0;p[11]=p[11].max(0.75);p[12]=1.0;
+            hazard=Some((id,p));instant_wall=true;
+            net.wall_latch=Some((id,p,left-dt));
+        }else{net.wall_latch=None;}
+    }
+    let mut targets=[None;2];
     let mut shield_importance=0.0;let mut shield_direction=Vec3::ZERO;
     if let Some((id,p))=hazard{
         let target=Vec3::from_slice(&p[0..3]);let normal=Vec3::from_slice(&p[3..6]).normalize_or(-forward);
         let object_velocity=Vec3::from_slice(&p[6..9]);
-        let closing=(velocity-object_velocity).dot(-normal).max(0.0);
-        instant_wall=net.brace_enabled && p[9]>=1e9 && normal.z.abs()<0.45
-            && p[10]<0.22 && closing>0.30 && p[11]>0.05;
+        // instant_wall is latched above only for a stationary wall plane.
         let chest=(frames[14].translation+frames[18].translation)*0.5;
         let previous_free=net.hazard_state.free_time;
         let output=hazard_response(&mut net.hazard_state,HazardInput{
@@ -333,10 +361,15 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             let palms:Vec<usize>=[16usize,20].into_iter().filter(|&k|
                 agent.doll.hazard_contact(k,id) && !agent.doll.part_constrained(k)
                 && (frames[k].translation-target).dot(normal).abs()<0.12).collect();
-            if !palms.is_empty() && closing>0.25 {
+            if !palms.is_empty() {
+                // A genuine palm contact may already have stopped COM motion;
+                // give one small release push, scaled up only for a moving body.
                 let impulse=normal*(agent.doll.mass()*(closing*0.22).clamp(0.06,0.28)/palms.len() as f32);
-                for k in palms { agent.doll.impulse(k,frames[k].translation,impulse); }
-                net.wall_cooldown=0.32;
+                for k in palms {
+                    agent.doll.impulse(k,frames[k].translation,impulse);
+                    net.hazard_status[if k==16{5}else{6}]=4.0;
+                }
+                net.wall_cooldown=0.32;net.wall_latch=None;
             }
         }
     }
