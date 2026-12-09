@@ -8,18 +8,25 @@ Homer doesn't need a pre-baked animation to react to a push. His muscles, joints
 
 ## Fred in Delirium Sandbox
 
-<p align="center">
-  <img src="docs/showcase/balance.webp" alt="Fred reacting to a physical push" width="48%">
-  <img src="docs/showcase/object-brace.webp" alt="Fred and a moving heavy block" width="48%">
-</p>
-<p align="center"><b>Physical balance and push test</b> · <b>Moving-object contact test</b></p>
+Eight real native SDK tests, captured from Godot 4.7.2's 3D viewport without HUD. Fred uses the blue #5C78C4 skin. No replacement solver, animated landing, or scripted reaction pose is used in these captures.
 
-<p align="center">
-  <img src="docs/showcase/shot.webp" alt="Fred's native shot reaction" width="60%">
-</p>
-<p align="center"><b>Native shot reaction</b></p>
+| Light push and corrective balance | Heavy push |
+| :---: | :---: |
+| ![Light push and corrective balance](docs/showcase/balance.webp) | ![Heavy push](docs/showcase/heavy-push.webp) |
 
-Actual Delirium Sandbox gameplay tests, captured directly from Godot 4.7.2's 3D viewport with no HUD. All three use Euphoria Fred in #5C78C4 with the same material on his eyes and body, driven by the native 0.9.3 SDK. [Test setup and validation](docs/showcase/README.md).
+| Sustained moving-block contact | CatchFall after a push |
+| :---: | :---: |
+| ![Sustained moving-block contact](docs/showcase/object-brace.webp) | ![CatchFall after a push](docs/showcase/catch-fall.webp) |
+
+| Actual sandbox pistol hit | Moving ball contact |
+| :---: | :---: |
+| ![Actual sandbox pistol hit](docs/showcase/pistol.webp) | ![Moving ball contact](docs/showcase/floating-ball.webp) |
+
+| 48-step staircase roll | Physical flip landing and balance restoration |
+| :---: | :---: |
+| ![48-step staircase roll](docs/showcase/stair-roll.webp) | ![Physical flip landing and balance restoration](docs/showcase/flip-landing.webp) |
+
+The block displaces Fred by 3.09 m, the pistol hit reduces simulated health from 200 to 175, and the flip test restores balance within two captured frames (about 67 ms) of detected upright foot contact. The CatchFall test explicitly requests the native behaviour; it is not a test of automatic selection. [Test setup and full validation results](docs/showcase/README.md).
 
 ## No GTA IV required
 

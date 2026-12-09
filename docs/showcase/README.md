@@ -1,18 +1,22 @@
-# Native Fred tests — Delirium Sandbox
+# Native Fred showcase suite
 
-These animated WebP loops are direct captures from the actual [Delirium Sandbox](https://github.com/lucsss86/Delirium-Sandbox) Godot project, not Blender visualizations. The capture uses the native 0.9.3 SDK (core 903), the Fred skin, its neutral #5C78C4 material on body and eyes, and the Empty stage. The 3D viewport is recorded directly, with no HUD or interface. No replacement solver or pose animation is introduced by the capture script.
+Eight actual Delirium Sandbox captures with native Open Delirium++ 0.9.3 physics, blue Fred, no HUD. The suite checks each scenario before publishing. These are visual regression scenarios, not numerical GTA IV parity tests.
 
-| Loop | Scenario |
+| Capture | Setup and check |
 | --- | --- |
-| balance.webp | Standing Fred receives a physical impulse |
-| object-brace.webp | A moving heavy block approaches Fred; this is a contact scenario, not proof of a specific brace handler |
-| shot.webp | Native shot reaction requested through the sandbox runtime |
+| balance | Light torso impulse; displacement check |
+| heavy-push | Strong torso impulse; displacement check |
+| object-brace | Moving kinematic block sent through the sandbox's native obstacle bridge; nearby contact and displacement |
+| catch-fall | Physical push plus explicit native CatchFall activation; hand contact check |
+| stair-roll | 48 wide, small steps, native RollDownStairs activation and initial impulse; descent and contact checks |
+| floating-ball | Floating ball driven toward Fred from several directions via the native obstacle bridge; nearby contact and displacement |
+| pistol | Actual sandbox pistol weapon selection, ray hit and health change |
+| flip-landing | Distributed launch impulses, no landing pose reset; rotation, upright foot contact, rapid balance restoration and sustained balance checks |
 
-Each test records 90 frames at 30 FPS (3 seconds, 640×360 source). The README loops are encoded at 480×270 and 15 FPS. These are visual regression examples, not proof of GTA IV numerical parity.
+Moving props are externally driven test fixtures, not autonomous motion. Contact-near counts are proximity plus native part contact, not per-object manifold attribution. The flip is a controlled launch demonstration, not proof of arbitrary flip recovery. See [validation.txt](validation.txt) for actual metrics.
 
-- [Capture source](https://github.com/lucsss86/Delirium-Sandbox/blob/3b191cf7de9534de330bd785f3b5ddc1d12dcca2/tests/sdk_showcase.gd)
-- [Successful GitHub render and publish run](https://github.com/lucsss86/Delirium-Sandbox/actions/runs/48191021463)
-- [Validation log](validation.txt)
-- [Source media commit](https://github.com/lucsss86/Delirium-Sandbox/commit/3b191cf7de9534de330bd785f3b5ddc1d12dcca2)
+- [Successful render and publish run](https://github.com/lucsss86/Delirium-Sandbox/actions/runs/48193994884)
+- [Capture source](https://github.com/lucsss86/Delirium-Sandbox/blob/d2bd0b43c470b517bf2a518016f0e602a5dd3cc8/tests/sdk_showcase.gd)
+- [Source media commit](https://github.com/lucsss86/Delirium-Sandbox/commit/d2bd0b43c470b517bf2a518016f0e602a5dd3cc8)
 
-To reproduce in the sandbox checkout, import the project with Godot 4.7.2 and run `godot --path . --fixed-fps 30 --audio-driver Dummy res://tests/sdk_showcase.tscn -- --studio-direct`. Set `DELIRIUM_SHOWCASE_OUT` to choose the frame output directory. A graphical display or Xvfb is required. Earlier Blender-based recordings and traces are retained in Git history, not in the current showcase directory.
+To reproduce from the sandbox checkout, import with Godot 4.7.2, then run the capture scene with `SHOWCASE_RECORD=1`, optionally `SHOWCASE_CASE=flip-landing`, and `DELIRIUM_SHOWCASE_OUT` set to a frame directory. Use `godot --path . --fixed-fps 30 --audio-driver Dummy res://tests/sdk_showcase.tscn -- --studio-direct`. The README WebP loops are encoded from the recorded viewport frames at 15 FPS.
