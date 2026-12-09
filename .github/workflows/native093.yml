@@ -41,6 +41,7 @@ jobs:
           cargo test --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-data --features provisional --lib
           cargo test --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-sdk --features hybrid --test hazard --test psanimate --test bodyturn
           cargo build --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-sdk --features hybrid
+          for symbol in nm_animal_create_upstream nm_animal_move nm_animal_part_info nm_animal_apply_upstream_task nm_animal_task_json nm_upstream_humanoid_task nm_agent_appendage_drives; do nm -D --defined-only /tmp/delirium093/target/debug/libdelirium_physics.so | grep " $symbol$"; done
           python ports/native093/test_native.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/native093-physics.json
           python ports/native093/test_support_restore.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/support-recovery.json
           python ports/native093/tests/replay_protection.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/protection-regression.json

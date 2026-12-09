@@ -23,6 +23,24 @@ NM_API int32_t nm_animal_hit(NmAnimal*, int32_t part, const float* xyz, const fl
 NM_API int32_t nm_animal_set(NmAnimal*, const char* name, const char* value);
 NM_API int32_t nm_animal_state(const NmAnimal*, char* out, int32_t length);
 
+/* Optional host-owned appendage joints; unchanged native core topology. */
+typedef struct NmAppendageJoint {
+    int32_t parent_part;
+    float parent_q[4], parent_w[3], child_q[4], child_w[3];
+    float neutral_q[4], reaction_q[4];
+    float stiffness, damping, max_torque, weight;
+} NmAppendageJoint;
+typedef struct NmAppendageDrive { float torque[3], weight; int32_t state; } NmAppendageDrive;
+NM_API int32_t nm_agent_appendage_drives(const NmAgent*, const NmAppendageJoint*, NmAppendageDrive*, int32_t count);
+NM_API int32_t nm_animal_move(NmAnimal*, float x, float y);
+NM_API int32_t nm_animal_part_info(const NmAnimal*, int32_t part, float* out, int32_t capacity);
+/* Original bundled 0.9.3 body (-1) or farm fixture (0..6), with stand profile. */
+NM_API NmAnimal* nm_animal_create_upstream(const NmWorld*, int32_t index, const float* position, float facing);
+NM_API int32_t nm_animal_apply_upstream_task(NmAnimal*, const char* selector, char* out, int32_t capacity);
+/* Preview (apply=0) or dispatch (apply=1); JSON report of unsupported messages. */
+NM_API int32_t nm_upstream_humanoid_task(NmAgent*, const NmWorld*, const char* selector, int32_t apply, char* out, int32_t capacity);
+NM_API int32_t nm_animal_task_json(NmAnimal*, const char* json, char* out, int32_t capacity);
+
 /* PSAnimateStable: optional authored muscle-drive layer. */
 #define NM_PS_ADAPTIVE 0
 #define NM_PS_BALANCER_PRIORITY 1
