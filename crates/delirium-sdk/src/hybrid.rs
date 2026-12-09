@@ -24,7 +24,7 @@ mod bodyturn;
 pub(crate) struct NativeNetwork {
     sensor:NativeSensors,enabled:bool,auto_hazard:bool,brace_enabled:bool,brace_doing:[bool;2],hazard_status:[f32;8],external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
     arms:[PlacementState;2],head_avoid:HeadAvoid,hazard_state:HazardState,shield:ShieldManagement,
-    stable:f32,down:f32,pose_owned:bool,
+    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
     shield_pose:Vec<Transform>,status:[f32;12],
@@ -187,6 +187,7 @@ impl RoomNetwork {
 fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obstacle],tp:&TaskParams,
     net:&mut NativeNetwork,lock:bool,dead:bool,recovery_enabled:bool,dt:f32) {
     net.status=[0.0;12];net.status[10]=lock as u8 as f32;net.age+=dt;
+    net.wall_cooldown=(net.wall_cooldown-dt).max(0.0);
     agent.set_protection_targets([None;2]);agent.set_protection_head(None);
     if !net.enabled||lock{
         // Do not issue stop messages or remove another owner's follows.
@@ -240,10 +241,14 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     let auto=if net.auto_hazard {sense_hazard(agent,world,obstacles,&frames,chest,velocity,feet,&mut net.sensor,dt)}else{None};
     let hazard=auto.or_else(||net.hazard.filter(|_|net.age<0.25));
     let mut targets=[None;2];
+    let mut instant_wall=false;
     let mut shield_importance=0.0;let mut shield_direction=Vec3::ZERO;
     if let Some((id,p))=hazard{
         let target=Vec3::from_slice(&p[0..3]);let normal=Vec3::from_slice(&p[3..6]).normalize_or(-forward);
         let object_velocity=Vec3::from_slice(&p[6..9]);
+        let closing=(velocity-object_velocity).dot(-normal).max(0.0);
+        instant_wall=net.brace_enabled && p[9]>=1e9 && normal.z.abs()<0.45
+            && p[10]<0.22 && closing>0.30 && p[11]>0.05;
         let chest=(frames[14].translation+frames[18].translation)*0.5;
         let previous_free=net.hazard_state.free_time;
         let output=hazard_response(&mut net.hazard_state,HazardInput{
@@ -265,6 +270,18 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
                 let (shoulder,elbow,hand)=if side==0{(14,15,16)}else{(18,19,20)};
                 let shoulder_pos=frames[shoulder].translation;
                 let length=shoulder_pos.distance(frames[elbow].translation)+frames[elbow].translation.distance(frames[hand].translation);
+                // Wall variant of the same native physical arm targets. No delayed
+                // blend-in, no persistent grab; use the actual contact plane.
+                if instant_wall && agent.doll.gone&(1<<hand)==0 && !agent.doll.part_constrained(hand) {
+                    let side_sign=if side==0{-1.0}else{1.0};
+                    let along=right-normal*right.dot(normal);
+                    let place=target+along.normalize_or_zero()*side_sign*0.14+normal*0.025;
+                    let pos=shoulder_pos+(place-shoulder_pos).clamp_length_max(length*0.92);
+                    targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,
+                        importance:0.95,stiffness:12.0,damping_ratio:1.0});
+                    net.hazard_status[5+side]=3.0;
+                    continue;
+                }
                 // Connected original ArmBrace geometry adjustment, intercept and
                 // contact-cushion request. Delirium retains root/balance ownership.
                 if net.auto_hazard&&net.brace_enabled&&p[11]>0.0&&output.shield<1.0 && !agent.doll.hazard_contact(12,id) && !agent.doll.grips.iter().any(|g|g.0==hand) {
@@ -306,18 +323,40 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             }
         }
     }
+    // One bounded outward contact impulse. Only push when a palm has reached
+    // the same wall plane and the solver reports real contact.
+    if instant_wall && net.wall_cooldown<=0.0 {
+        if let Some((id,p))=hazard {
+            let target=Vec3::from_slice(&p[0..3]);
+            let normal=Vec3::from_slice(&p[3..6]).normalize_or_zero();
+            let closing=(-velocity.dot(normal)).max(0.0);
+            let palms:Vec<usize>=[16usize,20].into_iter().filter(|&k|
+                agent.doll.hazard_contact(k,id) && !agent.doll.part_constrained(k)
+                && (frames[k].translation-target).dot(normal).abs()<0.12).collect();
+            if !palms.is_empty() && closing>0.25 {
+                let impulse=normal*(agent.doll.mass()*(closing*0.22).clamp(0.06,0.28)/palms.len() as f32);
+                for k in palms { agent.doll.impulse(k,frames[k].translation,impulse); }
+                net.wall_cooldown=0.32;
+            }
+        }
+    }
     // Smooth each physical arm independently; give corrective stepping a
     // quick release and let a persistent threat raise the arms again afterward.
     for side in 0..2{
         let desired=targets[side].map_or(0.0,|t|t.importance)*budget;
         if let Some(t)=targets[side]{net.arm_targets[side]=Some(t);}
         let rate=if demand>0.50&&desired<net.arm_weights[side]{18.0}else if desired>net.arm_weights[side]{13.0}else{5.0};
-        net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt).exp());
+        if instant_wall && targets[side].is_some() {
+            net.arm_weights[side]=desired.max(0.55);
+        } else {
+            net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt).exp());
+        }
         targets[side]=net.arm_targets[side].filter(|_|net.arm_weights[side]>0.015).map(|mut t|{t.importance=net.arm_weights[side];t});
         net.status[2+side]=targets[side].map_or(0.0,|t|t.importance);
         if targets[side].is_none(){net.arm_targets[side]=None;}
     }
     let mut shield=shield_management(&mut net.shield,shield_direction,shield_importance,supported,forward,right,up,1.0,dt);
+    if instant_wall {shield.upper=0.0;shield.lower=0.0;}
     shield.upper*=budget;shield.lower*=if agent.balancing(){0.0}else{budget};
     net.status[4]=shield.upper;net.status[5]=shield.lower;net.status[11]=shield.yaw;
     if shield.upper>0.0{

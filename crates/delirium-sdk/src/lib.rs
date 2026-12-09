@@ -997,7 +997,15 @@ const CHEST: usize = 9;
 const HEAD: usize = 12;
 
 fn placed(b: &NmBuild, pos: Vec3, yaw: f32) -> Vec<Transform> {
-    let floor = b.build.parts.iter().zip(&b.frames).map(|(p, f)| f.translation.z - p.radius - p.half).fold(f32::MAX, f32::min);
+    let floor = b.build.parts.iter().zip(&b.frames).map(|(p, f)| {
+        let extent = if b.build.nm == delirium::nmrs::MARGE {
+            match p.boxed {
+                Some(e) => (f.rotation * Vec3::X).z.abs()*e.x + (f.rotation * Vec3::Y).z.abs()*e.y + (f.rotation * Vec3::Z).z.abs()*e.z,
+                None => p.radius + (f.rotation * Vec3::Y).z.abs()*p.half,
+            }
+        } else { p.radius + p.half };
+        f.translation.z - extent
+    }).fold(f32::MAX, f32::min);
     let r = b.frames[0].translation.with_z(floor);
     let turn = Quat::from_rotation_z(yaw);
     b.frames.iter().map(|f| Transform::from_translation(pos + turn * (f.translation - r)).with_rotation(turn * f.rotation)).collect()

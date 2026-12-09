@@ -60,16 +60,26 @@ impl Agent {
                     low+=(-delta.z/0.55).clamp(0.0,1.0)*w;
                     weight+=w;
                 }
+                // Passive nearby moving objects can earn a modest torso turn
+                // even when the hands are not currently reaching. Use the
+                // actual sensed object direction, not just compact hand targets.
+                if let Some(t)=self.protection_head {
+                    let w=t.look_weight.clamp(0.0,1.0)*0.8;
+                    let delta=t.gaze-chest;
+                    direction+=delta.with_z(0.0).normalize_or_zero()*w;
+                    low+=(-delta.z/0.55).clamp(0.0,1.0)*w;
+                    weight+=w;
+                }
                 if weight>0.025 {
                     let strength=(weight*0.5).clamp(0.0,1.0);
                     let toward=direction.normalize_or_zero();
                     // Mild shoulder turn toward side impacts; forward curl is
                     // greater for low props. Total angles are deliberately small.
-                    let yaw=(forward.cross(toward).dot(up)*0.23).clamp(-0.23,0.23)*strength;
+                    let yaw=(forward.cross(toward).dot(up)*0.52).clamp(-0.52,0.52)*strength;
                     let curl=(0.055+0.19*(low/weight).clamp(0.0,1.0))*strength;
                     let original=crate::nmrs::incoming_rows(&build.links,frames);
                     let mut pose=frames.to_vec();
-                    for (k,fraction) in [(7usize,0.18f32),(8,0.42),(9,0.70),(10,1.0)] {
+                    for (k,fraction) in [(7usize,0.08f32),(8,0.26),(9,0.62),(10,1.0)] {
                         if self.doll.gone&(1<<k)==0 && !self.doll.part_constrained(k) {
                             let q=Quat::from_axis_angle(up,yaw*fraction)*Quat::from_axis_angle(side_axis,curl*fraction);
                             pose[k].rotation=q*pose[k].rotation;
@@ -82,7 +92,7 @@ impl Agent {
                         let before=ch.incoming_angle(j,&original);
                         let after=ch.incoming_angle(j,&changed);
                         for axis in 0..3 {
-                            let delta=(after[axis]-before[axis]).clamp(-0.12,0.12);
+                            let delta=(after[axis]-before[axis]).clamp(-0.20,0.20);
                             ch.eff[j].desired[axis]+=delta;
                         }
                     }

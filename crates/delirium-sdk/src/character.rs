@@ -171,8 +171,16 @@ impl Character {
         let nm = self.slot();
         let mut build = Build { parts, nm, links: delirium::nmdbm::asset_links(nm) };
         if nm == delirium::nmrs::MARGE {
-            let stand: Vec<Quat> = frames.iter().map(|f| f.rotation).collect();
-            if let Some(links) = delirium::nmrs::derive_links(&build, &stand) { build.links = links; }
+            // The female build's frames describe its actual neutral collision geometry.
+            // Derive the exact frame conversion rather than snapping a male idle
+            // orientation to the nearest quarter turn.
+            build.links = self.parts.iter().zip(&frames).map(|(part, f)| {
+                let m = &part.frame;
+                let basis = Mat3::from_cols(Vec3::from(m[0]), Vec3::from(m[1]), Vec3::from(m[2])).transpose();
+                let flip = Mat3::from_diagonal(Vec3::new(-1.0, -1.0, 1.0));
+                let asset = Quat::from_mat3(&(flip * basis)).normalize();
+                (f.rotation.inverse() * asset).normalize()
+            }).collect();
         }
         delirium::nmrs::asset_layout(&mut build, &mut frames);
         Some((build, frames))
