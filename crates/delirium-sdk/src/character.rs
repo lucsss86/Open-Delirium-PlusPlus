@@ -8,6 +8,8 @@ pub const FORMAT: &str = "nm-character-1";
 #[derive(Serialize, Deserialize)]
 pub struct Character {
     pub format: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_slot: Option<String>,
     pub joints: Vec<Joint>,
     pub parts: Vec<Part>,
     pub self_collision: Vec<[usize; 2]>,
@@ -114,13 +116,16 @@ impl Character {
             lower: p.lower, reach: p.reach, bind: p.bind.to_array(), boxed: p.boxed.map(|e| e.to_array()),
             inertia: p.inertia.to_array(), length: p.length, frame: fr(f),
         }).collect());
-        Character { format: FORMAT.into(), joints, parts, self_collision: nm_asset::self_collision(d).into_iter().map(|(a, b)| [a, b]).collect(), build }
+        Character { format: FORMAT.into(), model_slot: None, joints, parts, self_collision: nm_asset::self_collision(d).into_iter().map(|(a, b)| [a, b]).collect(), build }
     }
 
     pub fn parse(t: &str) -> Result<Character, String> {
         let c: Character = serde_json::from_str(t).map_err(|e| e.to_string())?;
         if c.format != FORMAT {
             return Err(format!("format {:?}, not {FORMAT:?}", c.format));
+        }
+        if !matches!(c.model_slot.as_deref(), None | Some("homer") | Some("wilma")) {
+            return Err("unknown model_slot; expected homer or wilma".into());
         }
         if c.joints.len() != 20 || c.parts.len() != 21 || c.build.as_ref().is_some_and(|b| b.len() != 21) {
             return Err("needs 21 parts and 20 joints".into());
@@ -142,6 +147,10 @@ impl Character {
          self.self_collision.iter().map(|&[a, b]| (a, b)).collect())
     }
 
+    fn slot(&self) -> usize {
+        if self.model_slot.as_deref() == Some("wilma") { delirium::nmrs::MARGE } else { delirium::nmrs::HOMER }
+    }
+
     pub fn build(&self) -> Option<(Build, Vec<Transform>)> {
         let parts = self.build.as_ref()?;
         let tf = |f: &Frame| Transform::from_translation(Vec3::from_array(f.pos)).with_rotation(q(f.rot));
@@ -159,7 +168,12 @@ impl Character {
             lower: p.lower, reach: p.reach, name: p.name.clone(), bind: q(p.bind), boxed: p.boxed.map(Vec3::from_array),
             inertia: Vec3::from_array(p.inertia), size: 1.0, heft: 1.0, grown: 1.0, length: p.length,
         }).collect();
-        let mut build = Build { parts, nm: delirium::nmrs::HOMER, links: delirium::nmdbm::asset_links(delirium::nmrs::HOMER) };
+        let nm = self.slot();
+        let mut build = Build { parts, nm, links: delirium::nmdbm::asset_links(nm) };
+        if nm == delirium::nmrs::MARGE {
+            let stand: Vec<Quat> = frames.iter().map(|f| f.rotation).collect();
+            if let Some(links) = delirium::nmrs::derive_links(&build, &stand) { build.links = links; }
+        }
         delirium::nmrs::asset_layout(&mut build, &mut frames);
         Some((build, frames))
     }
@@ -175,9 +189,10 @@ pub unsafe extern "C" fn nm_init_character(json: *const c_char) -> i32 {
         Ok(c) => c,
         Err(e) => return fail(NM_E_PARSE, format!("nm_init_character: {e}")),
     };
-    let fresh = delirium::nmrs::ASSET[delirium::nmrs::HOMER].get().is_none();
+    let slot = c.slot();
+    let fresh = delirium::nmrs::ASSET[slot].get().is_none();
     let (j, p, m, s) = c.asset();
-    delirium::nmrs::set(delirium::nmrs::HOMER, j, p, m, s);
+    delirium::nmrs::set(slot, j, p, m, s);
     if fresh { 0 } else { 1 }
 }
 
@@ -197,7 +212,14 @@ pub unsafe extern "C" fn nm_build_from_character(json: *const c_char) -> *mut Nm
         fail(NM_E_ARG, "nm_build_from_character: no text");
         return std::ptr::null_mut();
     };
-    match Character::parse(t).map(|c| c.build()) {
+    match Character::parse(t).and_then(|c| {
+        if c.slot() == delirium::nmrs::MARGE {
+            if !delirium_data::kv::open() { return Err("initialize SDK numbers before creating Wilma".into()); }
+            let (j, p, m, s) = c.asset();
+            delirium::nmrs::set(c.slot(), j, p, m, s);
+        }
+        Ok(c.build())
+    }) {
         Ok(Some((build, frames))) => Box::into_raw(Box::new(NmBuild { build, frames, scale: 1.0, tune: vec![] })),
         Ok(None) => {
             fail(NM_E_PARSE, "nm_build_from_character: the file has no build");

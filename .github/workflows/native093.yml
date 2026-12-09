@@ -120,7 +120,7 @@ jobs:
           mkdir -p bin/linux
           cp sdk-built/linux/libdelirium_room.so bin/linux/
           cp sdk-built/android/libdelirium_room.so bin/
-          bash bridge/build_linux.sh
+          CC=clang bash bridge/build_linux.sh
           bash bridge/build.sh
           python bridge/build_windows.py
       - uses: actions/upload-artifact@v4
