@@ -242,6 +242,31 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     let chest=(frames[14].translation+frames[18].translation)*0.5;
     let auto=if net.auto_hazard {sense_hazard(agent,world,obstacles,&frames,chest,velocity,feet,&mut net.sensor,dt)}else{None};
     let mut hazard=auto.or_else(||net.hazard.filter(|_|net.age<0.25));
+    // The generic sphere sweep may choose a floor edge/triangle seam. Find
+    // the actual vertical face independently, using its geometric normal.
+    // This is the same native collision mesh, not a Godot ray/pose override.
+    if net.auto_hazard && net.brace_enabled && velocity.with_z(0.0).length()>0.30 {
+        let end=chest+velocity*0.25;
+        let tris=world.tris_near(chest.min(end)-Vec3::splat(1.0),chest.max(end)+Vec3::splat(1.0));
+        let wall=tris.iter().filter_map(|tri|{
+            let [a,b,c]=tri.0;
+            let raw=(b-a).cross(c-a).normalize_or_zero();
+            if raw.length_squared()<0.5 || raw.z.abs()>0.40{return None}
+            let n=if (chest-a).dot(raw)<0.0{-raw}else{raw};
+            let gap=(chest-a).dot(n);let closing=-velocity.dot(n);
+            if gap<0.03||gap>0.82||closing<0.30{return None}
+            let time=((gap-0.36)/closing).max(0.0);
+            if time>0.22{return None}
+            let predicted=chest+velocity*time;
+            let point=predicted-n*(predicted-a).dot(n);
+            let inside=|p:Vec3,q:Vec3|(q-p).cross(point-p).dot(raw)>= -0.025*(q-p).length();
+            if !inside(a,b)||!inside(b,c)||!inside(c,a){return None}
+            Some((time,(i32::MIN,[point.x,point.y,point.z,n.x,n.y,n.z,0.0,0.0,0.0,1e10,time,0.95,1.0,0.0])))
+        }).min_by(|a,b|a.0.total_cmp(&b.0));
+        if let Some((time,packet))=wall {
+            if hazard.is_none_or(|(id,p)|id==i32::MIN||p[10]>=time) {hazard=Some(packet);}
+        }
+    }
     // Distinguish a stationary wall plane from a moving prop. Box adapters
     // can report infinite effective mass even for host-driven moving objects.
     let is_wall=|id:i32,p:&[f32;14]| {
