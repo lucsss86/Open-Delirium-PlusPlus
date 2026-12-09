@@ -1,0 +1,50 @@
+name: Stage verified SDK runtime libraries
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/stage-compiled-runtime.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/runs/48285102717 --jq '.head_sha' | grep -Fx 'b1e46f0dc207a4b54e0bebf6d19f6ee52950bc13'
+          gh api repos/${{ github.repository }}/actions/runs/48285102717/jobs --jq '.jobs[] | select(.name == "native" or .name == "windows") | [.name,.conclusion] | @tsv' > /tmp/jobs
+          grep -Eq '^native[[:space:]]+success$' /tmp/jobs
+          grep -Eq '^windows[[:space:]]+success$' /tmp/jobs
+      - uses: actions/download-artifact@v4
+        with:
+          name: bodyturn-sdk
+          run-id: 48285102717
+          github-token: ${{ github.token }}
+          path: /tmp/verified-native
+      - uses: actions/download-artifact@v4
+        with:
+          name: bodyturn-windows-sdk
+          run-id: 48285102717
+          github-token: ${{ github.token }}
+          path: /tmp/verified-windows
+      - name: Stage binaries only in private SDK repository
+        run: |
+          set -euo pipefail
+          git switch --orphan sdk-binaries-b1e46f0
+          mkdir -p bin/linux bin/windows
+          cp /tmp/verified-native/linux/libdelirium_room.so bin/linux/
+          cp /tmp/verified-native/android/libdelirium_room.so bin/
+          cp /tmp/verified-windows/delirium_physics.dll bin/windows/
+          printf '%s\n' 'b1e46f0dc207a4b54e0bebf6d19f6ee52950bc13' > SDK_COMMIT.txt
+          sha256sum bin/linux/libdelirium_room.so bin/libdelirium_room.so bin/windows/delirium_physics.dll > SDK_SHA256SUMS.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f bin SDK_COMMIT.txt SDK_SHA256SUMS.txt
+          git commit -m 'Stage compiled runtime from b1e46f0'
+          git push origin HEAD:refs/heads/sdk-binaries-b1e46f0
