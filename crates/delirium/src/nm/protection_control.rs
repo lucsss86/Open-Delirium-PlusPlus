@@ -40,6 +40,55 @@ impl Agent {
                 }
             }
         }
+        // Add a small, contact-directed torso response to the existing balance
+        // motor targets. Smoothed arm importance is already budgeted against
+        // stepping demand by the native hazard network, so this fades with it.
+        // No pelvis/root force, no animation takeover, and no fixed world yaw.
+        if self.balance.as_ref().is_some_and(|b| b.on()) && !self.fallen {
+            let chest=(frames[14].translation+frames[18].translation)*0.5;
+            let up=Vec3::Z;
+            let forward=(-body.pmat(10).m.c).with_z(0.0).normalize_or_zero();
+            if forward.length_squared()>0.5 {
+                let side_axis=up.cross(forward).normalize_or_zero();
+                let mut weight=0.0f32;
+                let mut direction=Vec3::ZERO;
+                let mut low=0.0f32;
+                for t in self.protection_targets.into_iter().flatten() {
+                    let w=t.importance.clamp(0.0,1.0);
+                    let delta=t.position-chest;
+                    direction+=delta.with_z(0.0).normalize_or_zero()*w;
+                    low+=(-delta.z/0.55).clamp(0.0,1.0)*w;
+                    weight+=w;
+                }
+                if weight>0.025 {
+                    let strength=(weight*0.5).clamp(0.0,1.0);
+                    let toward=direction.normalize_or_zero();
+                    // Mild shoulder turn toward side impacts; forward curl is
+                    // greater for low props. Total angles are deliberately small.
+                    let yaw=(forward.cross(toward).dot(up)*0.23).clamp(-0.23,0.23)*strength;
+                    let curl=(0.055+0.19*(low/weight).clamp(0.0,1.0))*strength;
+                    let original=crate::nmrs::incoming_rows(&build.links,frames);
+                    let mut pose=frames.to_vec();
+                    for (k,fraction) in [(7usize,0.18f32),(8,0.42),(9,0.70),(10,1.0)] {
+                        if self.doll.gone&(1<<k)==0 && !self.doll.part_constrained(k) {
+                            let q=Quat::from_axis_angle(up,yaw*fraction)*Quat::from_axis_angle(side_axis,curl*fraction);
+                            pose[k].rotation=q*pose[k].rotation;
+                        }
+                    }
+                    let changed=crate::nmrs::incoming_rows(&build.links,&pose);
+                    for j in *crate::nmrs::SPINE() {
+                        let part=ch.joints[j].child;
+                        if self.doll.gone&(1<<part)!=0 || self.doll.part_constrained(part){continue}
+                        let before=ch.incoming_angle(j,&original);
+                        let after=ch.incoming_angle(j,&changed);
+                        for axis in 0..3 {
+                            let delta=(after[axis]-before[axis]).clamp(-0.12,0.12);
+                            ch.eff[j].desired[axis]+=delta;
+                        }
+                    }
+                }
+            }
+        }
         for (side,target) in self.protection_targets.into_iter().enumerate(){
             let Some(t)=target.filter(|t|t.importance>0.0) else{continue};
             let l=crate::nmshot::limb(side);
