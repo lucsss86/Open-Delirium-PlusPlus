@@ -482,7 +482,7 @@ fn box_impulses(w: &NmWorld, hits: impl Iterator<Item=(i32, Vec3, Vec3)>, out: &
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_agent_box_impulses(a: *const NmAgent, w: *const NmWorld, out: *mut f32, count: i32) -> i32 {
-    let a = agent_ref!(a);
+    let Some(a) = (unsafe { a.as_ref() }) else { return fail(NM_E_ARG, "null agent") };
     let Some(w) = (unsafe { w.as_ref() }) else { return fail(NM_E_ARG, "null world") };
     if count < 0 || count as usize != boxes(w) || (count > 0 && out.is_null()) { return fail(NM_E_ARG, "bad impulse buffer"); }
     if count == 0 { return 0; }
