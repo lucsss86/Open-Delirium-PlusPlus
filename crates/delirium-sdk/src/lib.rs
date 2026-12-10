@@ -439,6 +439,59 @@ pub unsafe extern "C" fn nm_world_set_box_kinds(w: *mut NmWorld, kinds: *const i
     0
 }
 
+/// Seven floats per obstacle: mass (kg), world-space COM (xyz), principal
+/// inertia (kg*m^2 xyz in obstacle-local axes). Zero mass is static.
+/// The existing solver's finite-mass contact blocks use these values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_world_set_box_mass_props(w: *mut NmWorld, rows: *const f32, count: i32) -> i32 {
+    let Some(w) = (unsafe { w.as_mut() }) else { return fail(NM_E_ARG, "null world") };
+    if count < 0 || count as usize != boxes(w) || (count > 0 && rows.is_null()) {
+        return fail(NM_E_ARG, "mass rows must match the box count");
+    }
+    let f = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(rows, count as usize * 7) } };
+    if f.chunks_exact(7).any(|r| !r.iter().all(|v| v.is_finite()) || r[0] < 0.0 || (r[0] > 0.0 && r[4..7].iter().any(|&i| i <= 0.0))) {
+        return fail(NM_E_ARG, "invalid mass or inertia");
+    }
+    let u = w.2;
+    for (o, row) in w.1.iter_mut().zip(f.chunks_exact(7)) {
+        o.inv_mass = if row[0] > 0.0 { u.mass() / row[0] } else { 0.0 };
+        o.com = Vec3::new(row[1], row[2], row[3]) / u.len();
+        o.inv_inertia = if row[0] > 0.0 {
+            let scale = u.mass() * u.len() * u.len();
+            let inv = Vec3::new(scale / row[4], scale / row[5], scale / row[6]);
+            let rotation = Mat3::from_quat(o.rot);
+            Some(rotation * Mat3::from_diagonal(inv) * rotation.transpose())
+        } else { None };
+    }
+    0
+}
+
+// Return the actual opposing impulses accumulated by the native solver, not
+// a velocity/contact heuristic. The caller owns integration of host props.
+fn box_impulses(w: &NmWorld, hits: impl Iterator<Item=(i32, Vec3, Vec3)>, out: &mut [f32]) {
+    for (id, j, at) in hits {
+        if id < 0 || id as usize >= boxes(w) { continue; }
+        let ob = &w.1[id as usize];
+        if ob.inv_mass <= 0.0 || !j.is_finite() || !at.is_finite() { continue; }
+        let linear = j * w.2.impulse();
+        let angular = (at - ob.com).cross(j) * (w.2.impulse() * w.2.len());
+        let row = &mut out[id as usize * 6..id as usize * 6 + 6];
+        for (x, v) in row.iter_mut().zip(linear.to_array().into_iter().chain(angular.to_array())) { *x += v; }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_box_impulses(a: *const NmAgent, w: *const NmWorld, out: *mut f32, count: i32) -> i32 {
+    let a = agent_ref!(a);
+    let Some(w) = (unsafe { w.as_ref() }) else { return fail(NM_E_ARG, "null world") };
+    if count < 0 || count as usize != boxes(w) || (count > 0 && out.is_null()) { return fail(NM_E_ARG, "bad impulse buffer"); }
+    if count == 0 { return 0; }
+    let out = unsafe { std::slice::from_raw_parts_mut(out, count as usize * 6) };
+    out.fill(0.0);
+    box_impulses(w, a.agent.doll.ob_hits.iter().copied().chain(a.cuts.iter().flat_map(|c| c.1.ob_hits.iter().copied())), out);
+    count
+}
+
 pub const NM_HIT_CAR: i32 = 0;
 pub const NM_HIT_OBJECT: i32 = 1;
 pub const NM_HIT_TRAIN: i32 = 3;
@@ -1115,6 +1168,8 @@ pub unsafe extern "C" fn nm_world_step_agents(w: *const NmWorld, agents: *const 
 }
 
 fn agent_step(a: &mut NmAgent, w: &NmWorld, dt: f32, before: Option<&Stepped>) -> i32 {
+    a.agent.doll.ob_hits.clear();
+    for (_, d, _, _) in &mut a.cuts { d.ob_hits.clear(); }
     for l in std::mem::take(&mut a.agent.extras.outbox) {
         if !l.starts_with("#say ") && let Ok(c) = std::ffi::CString::new(l) {
             unsafe { nm_msg_send_text(a, w, c.as_ptr()) };
@@ -1153,16 +1208,32 @@ fn step_agent(a: &mut NmAgent, w: &NmWorld, dt: f32, before: Option<&Stepped>) -
         tackle(a, dt);
     }
     partial_step(a, w, dt);
-    let r = step_in(a, w, dt, &others);
+    let mut main_others = others.clone();
+    for (b, d, _, _) in &a.cuts {
+        main_others.extend(d.capsules().zip(&b.parts).enumerate().map(|(k,(t,p))| {
+            let axis=t.rotation*Vec3::Y*p.half;
+            (t.translation-axis,t.translation+axis,p.radius,d.motion(k).0,true)
+        }));
+    }
+    let r = step_in(a, w, dt, &main_others);
     car_door(a, w, dt);
     stairs(a, w);
     water(a, w);
     let n = (dt * 60.0).round().clamp(1.0, 8.0) as usize;
+    let mut cut_others=others.clone();
+    cut_others.extend(a.agent.doll.capsules().zip(&a.build.parts).enumerate()
+        .filter(|(k,_)| a.agent.doll.gone >> k & 1 == 0).map(|(k,(t,p))| {
+            let axis=t.rotation*Vec3::Y*p.half;
+            (t.translation-axis,t.translation+axis,p.radius,a.agent.doll.motion(k).0,true)
+        }));
     for (b, d, rigid, parts) in &mut a.cuts {
         a.agent.doll.ghost(parts);
+        let mut hits=vec![];
         for _ in 0..n {
-            d.step(b, &w.0, dt / n as f32, delirium::ragdoll::Drive { rigid, ..Default::default() }, &w.1, &[]);
+            d.step(b, &w.0, dt / n as f32, delirium::ragdoll::Drive { rigid, ..Default::default() }, &w.1, &cut_others);
+            hits.append(&mut d.ob_hits);
         }
+        d.ob_hits=hits;
     }
     a.car.1 += dt;
     if let Some(h) = &mut a.car.0 {
@@ -1173,10 +1244,17 @@ fn step_agent(a: &mut NmAgent, w: &NmWorld, dt: f32, before: Option<&Stepped>) -
             a.car.0.get_or_insert((id, Vec3::ZERO, at, 0.0)).1 += j;
         }
     }
-    let caps = a.agent.doll.capsules().zip(&a.build.parts).enumerate().map(|(k, (t, p))| {
+    let mut caps: Vec<delirium::ragdoll::Capsule> = a.agent.doll.capsules().zip(&a.build.parts).enumerate()
+        .filter(|(k,_)| a.agent.doll.gone >> k & 1 == 0).map(|(k, (t, p))| {
         let d = t.rotation * Vec3::Y * p.half;
         (t.translation - d, t.translation + d, p.radius, a.agent.doll.motion(k).0, true)
     }).collect();
+    for (b,d,_,_) in &a.cuts {
+        caps.extend(d.capsules().zip(&b.parts).enumerate().map(|(k,(t,p))| {
+            let axis=t.rotation*Vec3::Y*p.half;
+            (t.translation-axis,t.translation+axis,p.radius,d.motion(k).0,true)
+        }));
+    }
     let burning = a.fire.as_ref().is_some_and(|f| f.1);
     let mut b = w.3.lock().unwrap_or_else(|e| e.into_inner());
     let now = b.0;
@@ -1518,10 +1596,12 @@ fn step_in(a: &mut NmAgent, w: &NmWorld, dt: f32, others: &[delirium::ragdoll::C
     hybrid::network_step(a,w,dt);
     a.clock += dt as f64 * 1000.0;
     for (k, local, anchor, len, now) in a.more.leash.iter_mut() {
-        let Some(f) = a.agent.doll.frames().nth(*k) else { continue };
+        let detached=a.cuts.iter_mut().find_map(|(_,d,_,parts)|parts.iter().position(|&p|p==*k).map(|i|(d,i)));
+        let (doll, part) = detached.unwrap_or((&mut a.agent.doll,*k));
+        let Some(f) = doll.frames().nth(part) else { continue };
         let pin = *anchor - f.rotation * *local;
         *now = (*now - REEL * dt).max(*len).min(f.translation.distance(pin).max(*len));
-        a.agent.doll.tether(*k, Some((pin, *now)));
+        doll.tether(part, Some((pin, *now)));
     }
     if a.mode == NM_MODE_FOLLOW {
         a.agent.step_follow(&a.build, &w.0, dt, &w.1, others);
@@ -1772,6 +1852,9 @@ pub unsafe extern "C" fn nm_agent_apply_impulse(a: *mut NmAgent, i: i32, at: *co
     }
     let u = a.u;
     let (at, imp) = (unsafe { v3(at) } / u.len(), unsafe { v3(impulse) } / u.impulse());
+    for (_,d,_,parts) in &mut a.cuts {
+        if let Some(i)=parts.iter().position(|&p|p==k) { d.impulse(i,at,imp); return 0; }
+    }
     a.agent.doll.impulse(k, at, imp);
     a.more.look = Some(at - imp.normalize_or_zero() * 2.0);
     partial_hit(a, imp.length());
@@ -1803,7 +1886,7 @@ pub unsafe extern "C" fn nm_agent_leash(a: *mut NmAgent, i: i32, at: *const f32,
     }
     let u = a.u;
     let was = a.more.leash.iter().position(|l| l.0 == k);
-    let Some(f) = a.agent.doll.frames().nth(k) else { return fail(NM_E_ARG, "no such part") };
+    let Some(f) = frames(a).get(k).copied() else { return fail(NM_E_ARG, "no such part") };
     let local = if at.is_null() { was.map(|w| a.more.leash[w].1) } else { Some(f.rotation.inverse() * (unsafe { v3(at) } / u.len() - f.translation)) };
     let anchor = if anchor.is_null() { was.map(|w| a.more.leash[w].2) } else { Some(unsafe { v3(anchor) } / u.len()) };
     let (Some(local), Some(anchor)) = (local, anchor) else { return fail(NM_E_ARG, "null vector (and no leash on the part to keep it from)") };
@@ -1824,10 +1907,14 @@ pub unsafe extern "C" fn nm_agent_unleash(a: *mut NmAgent, i: i32) -> i32 {
         return fail(NM_E_ARG, "no such part");
     }
     let doll = &mut a.agent.doll;
+    let cuts = &mut a.cuts;
     a.more.leash.retain(|l| {
         let keep = i != -1 && l.0 != i as usize;
         if !keep {
             doll.tether(l.0, None);
+            for (_, d, _, parts) in cuts.iter_mut() {
+                if let Some(k)=parts.iter().position(|&p|p==l.0) {d.tether(k,None);}
+            }
         }
         keep
     });
@@ -1849,7 +1936,16 @@ pub unsafe extern "C" fn nm_agent_raycast(a: *const NmAgent, from: *const f32, t
     if from.is_null() || to.is_null() {
         return fail(NM_E_ARG, "null vector");
     }
-    match a.agent.doll.probe(&a.build, unsafe { v3(from) } / a.u.len(), unsafe { v3(to) } / a.u.len()) {
+    let (start,end)=(unsafe {v3(from)}/a.u.len(),unsafe {v3(to)}/a.u.len());
+    let mut hit=a.agent.doll.probe(&a.build,start,end).filter(|(k,_,_)|a.agent.doll.gone >> k & 1 == 0);
+    for (b,d,_,parts) in &a.cuts {
+        if let Some((k,p,n))=d.probe(b,start,end) {
+            if hit.as_ref().is_none_or(|(_,q,_)|p.distance_squared(start)<q.distance_squared(start)) {
+                if let Some(&original)=parts.get(k) {hit=Some((original,p,n));}
+            }
+        }
+    }
+    match hit {
         Some((k, p, n)) => {
             unsafe {
                 put3(point, p * a.u.len());

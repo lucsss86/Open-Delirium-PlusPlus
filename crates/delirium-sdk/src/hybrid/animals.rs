@@ -24,18 +24,49 @@ pub struct NmAnimal { horse:Horse, units:Units, bank:f32 }
     }
 }
 #[unsafe(no_mangle)] pub unsafe extern "C" fn nm_animal_destroy(a:*mut NmAnimal){
-    if !a.is_null(){drop(unsafe{Box::from_raw(a)})}
+    if !a.is_null(){
+        let key=a as usize;
+        for &world in WORLDS.lock().unwrap_or_else(|e|e.into_inner()).iter(){
+            unsafe { &*(world as *const NmWorld) }.3.lock().unwrap_or_else(|e|e.into_inner()).1.retain(|e|e.0!=key);
+        }
+        drop(unsafe{Box::from_raw(a)})
+    }
 }
 #[unsafe(no_mangle)] pub unsafe extern "C" fn nm_animal_step(a:*mut NmAnimal,w:*const NmWorld,dt:f32)->i32{
     let Some(a)=(unsafe{a.as_mut()})else{return fail(NM_E_ARG,"null animal")};
     let Some(w)=(unsafe{w.as_ref()})else{return fail(NM_E_ARG,"null world")};
     if !dt.is_finite()||!(0.0..=0.25).contains(&dt){return fail(NM_E_ARG,"animal dt outside 0..0.25")}
     if a.units.len()!=w.2.len()||a.units.time()!=w.2.time()||a.units.mass()!=w.2.mass(){return fail(NM_E_ARG,"animal and world scales differ")}
-    let capsules:Vec<_>=w.3.lock().unwrap_or_else(|e|e.into_inner()).1.iter().flat_map(|e|e.2.iter().copied()).collect();
+    let me=a as *mut NmAnimal as usize;
+    let capsules:Vec<_>=w.3.lock().unwrap_or_else(|e|e.into_inner()).1.iter().filter(|e|e.0!=me).flat_map(|e|e.2.iter().copied()).collect();
+    let mut hits=vec![];
+    a.horse.doll.ob_hits.clear();
     a.bank+=dt/a.units.time();
     while a.bank>=1.0/60.0-1e-6{
-        a.horse.step(&w.0,1.0/60.0,&w.1,&capsules);a.bank-=1.0/60.0;
-    }0
+        a.horse.step(&w.0,1.0/60.0,&w.1,&capsules);
+        hits.append(&mut a.horse.doll.ob_hits);
+        a.bank-=1.0/60.0;
+    }
+    a.horse.doll.ob_hits=hits;
+    let own:Vec<delirium::ragdoll::Capsule>=a.horse.doll.capsules().zip(&a.horse.build.parts).enumerate().map(|(k,(t,p))|{
+        let axis=t.rotation*Vec3::Y*p.half;
+        (t.translation-axis,t.translation+axis,p.radius,a.horse.doll.motion(k).0,true)
+    }).collect();
+    let mut bodies=w.3.lock().unwrap_or_else(|e|e.into_inner());
+    bodies.0+=1;let now=bodies.0;
+    match bodies.1.iter_mut().find(|e|e.0==me){
+        Some(e)=>{e.1=now;e.2=own;},None=>bodies.1.push((me,now,own,false))
+    }
+    0
+}
+#[unsafe(no_mangle)] pub unsafe extern "C" fn nm_animal_box_impulses(a:*const NmAnimal,w:*const NmWorld,out:*mut f32,count:i32)->i32 {
+    let Some(a)=(unsafe{a.as_ref()})else{return fail(NM_E_ARG,"null animal")};
+    let Some(w)=(unsafe{w.as_ref()})else{return fail(NM_E_ARG,"null world")};
+    if count<0 || count as usize!=boxes(w) || (count>0 && out.is_null()){return fail(NM_E_ARG,"bad impulse buffer")}
+    if count==0{return 0}
+    let out=unsafe{std::slice::from_raw_parts_mut(out,count as usize*6)};out.fill(0.0);
+    box_impulses(w,a.horse.doll.ob_hits.iter().copied(),out);
+    count
 }
 /// Native part frames, seven floats per part: world xyz and quaternion xyzw.
 #[unsafe(no_mangle)] pub unsafe extern "C" fn nm_animal_frames(a:*const NmAnimal,out:*mut f32,len:i32)->i32{
