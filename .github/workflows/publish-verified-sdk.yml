@@ -15,8 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      SDK_SOURCE: a8c27342d0516fc2c3a1e06643f5d265a9d1f591
-      SDK_RUN: '48320128170'
+      SDK_SOURCE: 946bc62de4caf18d3e1c70b4140bba4206300358
+      SDK_RUN: '48616784395'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,16 +38,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: bodyturn-sdk
-          run-id: '48320128170'
+          run-id: '48616784395'
           github-token: ${{ github.token }}
           path: /tmp/verified-native
       - uses: actions/download-artifact@v4
         with:
           name: bodyturn-windows-sdk
-          run-id: '48320128170'
+          run-id: '48616784395'
           github-token: ${{ github.token }}
           path: /tmp/verified-windows
-      - name: Install and verify the exact Sandbox-tested binaries
+      - name: Install and verify CI-built binaries
         run: |
           set -euo pipefail
           mkdir -p SDK/bin/android SDK/bin/linux SDK/bin/windows
@@ -56,9 +56,9 @@ jobs:
           cp /tmp/verified-windows/delirium_physics.dll SDK/bin/windows/
           cd SDK
           cat > SHA256SUMS <<'EOF'
-          0e9c7fbc0894732414a046b03cba4d1e3463dbbcf26c6f1d07569cf49d199413  bin/android/libdelirium_room.so
-          0f01fe600aed3a9e394916b37a7fecaa93aee80426136f72b97ad04bea627eef  bin/linux/libdelirium_room.so
-          377a6c64579a18e69596df9c485bd41ca415edf02708971262a9e852b097eb16  bin/windows/delirium_physics.dll
+          994ca4537c43e355ba3696ccc52afe39dd6f5ea585547b28341a60baaf782fd1  bin/android/libdelirium_room.so
+          fd16b32f40488c12683493589384393bfd76ca830af3cddef270c0c39b661e67  bin/linux/libdelirium_room.so
+          32537cac84256f43a04fdbf1785068a6e2931a62f8f4c757ba4f0c99fd5cf992  bin/windows/delirium_physics.dll
           EOF
           sha256sum -c SHA256SUMS
       - name: Record build identity and limitations
@@ -68,16 +68,19 @@ jobs:
           from pathlib import Path
           p = Path("SDK/validation/current-build.json")
           data = json.loads(p.read_text())
-          data.update(source_commit=os.environ["SDK_SOURCE"], run_id=int(os.environ["SDK_RUN"]), milestone="native-wall-gaze-reach", game_required=False, number_mode="provisional", platforms=["android-arm64", "linux-x86_64", "windows-x86_64"], required_exports=131, missing_exports=0, validation_limitations=["Linux runtime tested; Android and Windows compiled and ABI-checked, not device-tested.", "Strict orbiting-prop downward torso curl assertion remains failing."])
+          data.update(source_commit=os.environ["SDK_SOURCE"], run_id=int(os.environ["SDK_RUN"]), milestone="native-finite-mass-collision", game_required=False, number_mode="provisional", platforms=["android-arm64", "linux-x86_64", "windows-x86_64"], required_exports=134, missing_exports=0, validation_limitations=["Native regression suite and platform builds passed; new mass/animal/cut integration and device gameplay still need direct runtime validation."])
           p.write_text(json.dumps(data, indent=2) + "\n")
           p = Path("SDK/README.md")
           text = p.read_text()
-          old = "The checked-in `bin/` libraries match the tested native footing SDK from [run 47867786667](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/47867786667), source commit `a6f17b31f8991989a49b3235c9e478b0bfe9f3d4`."
-          new = "The checked-in `bin/` libraries match the native wall, persistent hazard gaze and arm-reach protection SDK from [run 48320128170](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/48320128170), source commit `a8c27342d0516fc2c3a1e06643f5d265a9d1f591`. All three platform builds passed and all 131 required exports were present. Linux runtime tests confirm gaze retention/release, bracing and balance; the strict downward torso curl assertion still fails. Android and Windows are not device-tested. See the [Sandbox validation](https://github.com/lucsss86/Delirium-Sandbox/blob/f6dfbc46ed73220d55f15b130ab5f6700779fd91/docs/wilma-idle-hazard-update.md)."
-          if old in text:
-              p.write_text(text.replace(old, new, 1))
-          elif new not in text:
-              raise SystemExit("SDK README build identity changed; refusing to overwrite.")
+          lines = text.splitlines()
+          new = "The checked-in `bin/` libraries match the finite-mass obstacle and shared animal/cut capsule SDK from [run 48616784395](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/48616784395), source commit `946bc62de4caf18d3e1c70b4140bba4206300358`. All platform builds and the existing regression suite passed. New integration and device runtime validation are separate."
+          replaced = False
+          for i, line in enumerate(lines):
+              if line.startswith("The checked-in `bin/` libraries match"):
+                  lines[i] = new; replaced = True; break
+          if not replaced:
+              lines.append(new)
+          p.write_text("\n".join(lines) + "\n")
           PY
       - name: Commit verified SDK files only
         run: |
@@ -86,5 +89,5 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -f SDK/bin/android/libdelirium_room.so SDK/bin/linux/libdelirium_room.so SDK/bin/windows/delirium_physics.dll SDK/SHA256SUMS SDK/validation/current-build.json SDK/README.md
           if git diff --cached --quiet; then exit 0; fi
-          git commit -m "Publish verified native SDK binaries from a8c2734"
+          git commit -m "Publish compiled finite-mass SDK binaries from 946bc62"
           git push origin HEAD:main
