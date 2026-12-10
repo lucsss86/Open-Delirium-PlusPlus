@@ -8,7 +8,7 @@ PSAnimateStable source and its integration guide are now included. [API and bala
 
 The root workspace and the historical `build-kit/` reproduction recipe include native hazard/object bracing and render-independent animal controllers. See [implementation and validation](../docs/NATIVE-HAZARD-BRACE-ANIMALS.md) and `../crates/delirium-sdk/include/open_delirium_behaviours.h` for the added API.
 
-The checked-in `bin/` libraries match the native wall, persistent hazard gaze and arm-reach protection SDK from [run 48320128170](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/48320128170), source commit `a8c27342d0516fc2c3a1e06643f5d265a9d1f591`. All three platform builds passed and all 131 required exports were present. Linux runtime tests confirm gaze retention/release, bracing and balance; the strict downward torso curl assertion still fails. Android and Windows are not device-tested. See the [Sandbox validation](https://github.com/lucsss86/Delirium-Sandbox/blob/f6dfbc46ed73220d55f15b130ab5f6700779fd91/docs/wilma-idle-hazard-update.md). Hashes are in `SHA256SUMS`; build identity is in `validation/current-build.json`. Earlier milestone reports remain in their named folders. The standalone artifacts include the complete prepared source. To compile locally:
+The checked-in `bin/` libraries match the finite-mass obstacle and shared animal/cut capsule SDK from [run 48616784395](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/48616784395), source commit `946bc62de4caf18d3e1c70b4140bba4206300358`. All platform builds and the existing regression suite passed. New integration and device runtime validation are separate.
 
 ```sh
 cargo build --locked -p delirium-sdk --features hybrid --release

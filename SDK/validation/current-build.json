@@ -1,7 +1,7 @@
 {
-  "source_commit": "a8c27342d0516fc2c3a1e06643f5d265a9d1f591",
-  "run_id": 48320128170,
-  "milestone": "native-wall-gaze-reach",
+  "source_commit": "946bc62de4caf18d3e1c70b4140bba4206300358",
+  "run_id": 48616784395,
+  "milestone": "native-finite-mass-collision",
   "game_required": false,
   "number_mode": "provisional",
   "platforms": [
@@ -9,10 +9,9 @@
     "linux-x86_64",
     "windows-x86_64"
   ],
-  "required_exports": 131,
+  "required_exports": 134,
   "missing_exports": 0,
   "validation_limitations": [
-    "Linux runtime tested; Android and Windows compiled and ABI-checked, not device-tested.",
-    "Strict orbiting-prop downward torso curl assertion remains failing."
+    "Native regression suite and platform builds passed; new mass/animal/cut integration and device gameplay still need direct runtime validation."
   ]
 }
