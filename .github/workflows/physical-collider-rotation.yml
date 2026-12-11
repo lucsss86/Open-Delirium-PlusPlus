@@ -1,0 +1,99 @@
+name: Physical collider rotation SDK
+on:
+  push:
+    branches: [physical-collider-rotation]
+    paths: ['crates/**', 'SDK/build-kit/**', '.github/workflows/physical-binding.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+    working-directory: SDK/build-kit
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_DEV_OPT_LEVEL: 1
+  CARGO_INCREMENTAL: 0
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-linux-android
+      - name: Stage canonical root workspace
+        run: |
+          mkdir -p /tmp/delirium093
+          git -C ../.. archive HEAD .cargo Cargo.toml Cargo.lock crates vendor getup.net walk.net NATIVE093-PROVENANCE.json LICENSE CREDITS.md CHANGELOG.md README.md docs/UPSTREAM-LICENSE docs/UPSTREAM-CREDITS.md | tar -x -C /tmp/delirium093
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            /tmp/delirium093/target
+          key: native093-${{ runner.os }}-1.100.1-${{ hashFiles('crates/**', 'vendor/**', 'Cargo.toml', 'Cargo.lock', 'SDK/build-kit/**') }}
+          restore-keys: native093-${{ runner.os }}-1.100.1-
+      - name: Compile and test native SDK
+        run: |
+          cargo test --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-data --features provisional --lib
+          cargo test --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-sdk --features hybrid --test hazard --test psanimate --test bodyturn
+          cargo build --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-sdk --features hybrid
+          for symbol in nm_animal_create_upstream nm_animal_move nm_animal_part_info nm_animal_apply_upstream_task nm_animal_task_json nm_upstream_humanoid_task nm_agent_appendage_drives nm_build_edit_part nm_build_rotate_part; do nm -D --defined-only /tmp/delirium093/target/debug/libdelirium_physics.so | grep " $symbol$"; done
+          python ports/native093/test_native.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/native093-physics.json
+          python ports/native093/test_support_restore.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/support-recovery.json
+          python ports/native093/tests/replay_protection.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/protection-regression.json
+          python ports/native093/test_hazard_animals.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/hazard-animals.json
+          python ports/native093/test_psanimate.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/psanimate-stable.json
+          python ports/native093/test_bodyturn.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/bodyturn.json
+          python ports/native093/test_turn_footing.py /tmp/delirium093/target/debug/libdelirium_physics.so | tee /tmp/footing.json
+      - name: Android ARM64 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then NDK="$(find "${ANDROID_HOME}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"; fi
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          cargo build --locked --manifest-path /tmp/delirium093/Cargo.toml -p delirium-sdk --features hybrid --release --target aarch64-linux-android
+          mkdir -p native-sdk/android native-sdk/linux native-sdk/arena-data
+          cp /tmp/delirium093/target/aarch64-linux-android/release/libdelirium_physics.so native-sdk/android/libdelirium_room.so
+          "$TOOLCHAIN/llvm-strip" --strip-debug native-sdk/android/libdelirium_room.so
+          cp /tmp/delirium093/target/debug/libdelirium_physics.so native-sdk/linux/libdelirium_room.so
+          cp data/arena/* native-sdk/arena-data/
+          cp /tmp/delirium093/NATIVE093-PROVENANCE.json /tmp/native093-physics.json /tmp/support-recovery.json /tmp/protection-regression.json /tmp/hazard-animals.json /tmp/psanimate-stable.json /tmp/bodyturn.json /tmp/footing.json native-sdk/
+          tar --exclude='./target' -czf native-sdk/full-native093-source.tar.gz -C /tmp/delirium093 .
+          sha256sum native-sdk/android/libdelirium_room.so native-sdk/linux/libdelirium_room.so > native-sdk/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bodyturn-sdk
+          path: SDK/build-kit/native-sdk/
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+      - name: Build Windows SDK with the same Arena data
+        shell: bash
+        run: |
+          mkdir -p native093-build
+          git -C ../.. archive HEAD .cargo Cargo.toml Cargo.lock crates vendor getup.net walk.net NATIVE093-PROVENANCE.json LICENSE CREDITS.md CHANGELOG.md README.md docs/UPSTREAM-LICENSE docs/UPSTREAM-CREDITS.md | tar -x -C native093-build
+          cargo build --locked --manifest-path native093-build/Cargo.toml -p delirium-sdk --features hybrid --release
+          python ports/native093/test_native.py native093-build/target/release/delirium_physics.dll
+          python ports/native093/test_hazard_animals.py native093-build/target/release/delirium_physics.dll
+          python ports/native093/test_psanimate.py native093-build/target/release/delirium_physics.dll
+          python ports/native093/test_bodyturn.py native093-build/target/release/delirium_physics.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bodyturn-windows-sdk
+          path: SDK/build-kit/native093-build/target/release/delirium_physics.dll
+
+

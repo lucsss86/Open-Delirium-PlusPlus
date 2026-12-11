@@ -693,6 +693,50 @@ pub unsafe extern "C" fn nm_build_edit_part(b: *mut NmBuild, index: i32, x: f32,
     0
 }
 
+// Optional physical authoring extension. Rotate the actual collision frame,
+ // not the displayed mesh. Re-express adjacent anchors and native animation
+ // link bases so the unedited joint endpoints and asset-space neutral pose
+ // stay fixed. Old builds and the five-value edit ABI remain unchanged.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_build_rotate_part(b: *mut NmBuild, index: i32, x: f32, y: f32, z: f32, w: f32) -> i32 {
+    let Some(b) = (unsafe { b.as_mut() }) else { return fail(NM_E_ARG, "null build") };
+    let n = b.build.parts.len();
+    if index < 0 || index as usize >= n || b.frames.len() != n
+        || ![x,y,z,w].iter().all(|v| v.is_finite()) {
+        return fail(NM_E_ARG, "invalid body part rotation");
+    }
+    let raw = Quat::from_xyzw(x,y,z,w);
+    if !(0.99..=1.01).contains(&raw.length_squared()) {
+        return fail(NM_E_ARG, "body part rotation must be a unit quaternion");
+    }
+    let q = raw.normalize();
+    if q.xyz().length_squared() < 1.0e-12 { return 0; }
+    let inv = q.inverse();
+    let k = index as usize;
+    b.frames[k].rotation = (b.frames[k].rotation * q).normalize();
+    b.build.links.resize(n, Quat::IDENTITY);
+    b.build.links[k] = (inv * b.build.links[k]).normalize();
+    let p = &mut b.build.parts[k];
+    p.anchor = inv * p.anchor;
+    p.rest = (p.rest * q).normalize();
+    p.bind = (p.bind * q).normalize();
+    p.offset.rotation = (p.offset.rotation * q).normalize();
+    use delirium::ragdoll::Limit;
+    match &mut p.limit {
+        Limit::Bone { cf, .. } | Limit::BoneHinge { cf, .. } => *cf = (inv * *cf).normalize(),
+        _ => {}
+    }
+    for c in b.build.parts.iter_mut().filter(|c| c.parent == Some(k)) {
+        c.anchor_parent = inv * c.anchor_parent;
+        c.rest = (inv * c.rest).normalize();
+        match &mut c.limit {
+            Limit::Bone { pf, .. } | Limit::BoneHinge { pf, .. } => *pf = (inv * *pf).normalize(),
+            _ => {}
+        }
+    }
+    0
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_build_sized(build: *const NmBuild, legs: f32, arms: f32, trunk: f32, width: f32, head: f32, neck: f32, kg: f32, height: f32) -> *mut NmBuild {
     let Some(b) = (unsafe { build.as_ref() }) else {
