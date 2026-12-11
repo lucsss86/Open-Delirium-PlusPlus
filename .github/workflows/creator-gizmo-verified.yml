@@ -1,0 +1,80 @@
+name: Integrate already built creator gizmo SDK
+on:
+  push:
+    branches: [creator-gizmo-verified-binaries]
+    paths: ['.github/workflows/creator-gizmo-verified.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: lucsss86/PhoriaSandbox
+          ref: c238b31542d186f29e4c6a1291a8a9c6bf756758
+          path: sandbox
+      - uses: actions/download-artifact@v4
+        with:
+          name: bodyturn-sdk
+          run-id: 48888639681
+          github-token: ${{ github.token }}
+          path: sdk-built
+      - uses: actions/download-artifact@v4
+        with:
+          name: bodyturn-windows-sdk
+          run-id: 48888639681
+          github-token: ${{ github.token }}
+          path: sandbox/bin/windows
+      - name: Verify existing SDK and build only the three matching Godot bridges
+        working-directory: sandbox
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang lld binutils libgl1-mesa-dri libegl1 libasound2t64
+          mkdir -p bin/linux
+          cp ../sdk-built/linux/libdelirium_room.so bin/linux/
+          cp ../sdk-built/android/libdelirium_room.so bin/
+          sha256sum -c <<'HASHES'
+          5a7c0d7a68e93827579a41dc5a50e45c2b45ac4e0711d90360041c1ecbb769f6  bin/libdelirium_room.so
+          0d0eb5a4bcdab5ff079c3678f2962ff864924d88aab25548d5e905909a0e7709  bin/linux/libdelirium_room.so
+          9dd53a1de28efb960c8f686c48d04600cca5bbdf061eff388df70df50630f92b  bin/windows/delirium_physics.dll
+          HASHES
+          bash bridge/build_linux.sh
+          bash bridge/build.sh
+          python bridge/build_windows.py
+          python tools/check_native_abi.py
+      - name: Validate creator smoke tests
+        working-directory: sandbox
+        env:
+          GODOT_SILENCE_ROOT_WARNING: '1'
+          XDG_DATA_HOME: /tmp/gizmo-user
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot*
+          timeout 240 /tmp/godot/Godot* --headless --editor --import --path . --quit 2>&1 | tee /tmp/gizmo-import.log
+          if grep -Eq 'Parse Error|Failed to load script' /tmp/gizmo-import.log; then exit 1; fi
+          for suite in creator_studio_smoke creator_gizmo_smoke; do
+            timeout 180 /tmp/godot/Godot* --headless --path . "res://tests/$suite.tscn" -- --studio-direct 2>&1 | tee "/tmp/$suite.log"
+            grep -q '^RESULT 0 failures' "/tmp/$suite.log"
+            if grep -q 'SCRIPT ERROR' "/tmp/$suite.log"; then exit 1; fi
+          done
+      - name: Preserve verified binaries without rebuilding SDK
+        run: |
+          set -euxo pipefail
+          for f in bin/libdelirium_room.so bin/libdelirium_studio.so bin/linux/libdelirium_room.so bin/linux/libdelirium_studio.so bin/windows/delirium_physics.dll bin/windows/delirium_studio.dll; do
+            mkdir -p "verified-creator-gizmo/$(dirname "$f")"
+            cp "sandbox/$f" "verified-creator-gizmo/$f"
+          done
+          cp /tmp/creator_studio_smoke.log /tmp/creator_gizmo_smoke.log verified-creator-gizmo/
+          (cd verified-creator-gizmo; sha256sum bin/*.so bin/linux/*.so bin/windows/*.dll > SHA256SUMS)
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f verified-creator-gizmo
+          git commit -m 'Preserve Creator Gizmo native binaries and validated bridges'
+          git push origin HEAD:creator-gizmo-verified-binaries
