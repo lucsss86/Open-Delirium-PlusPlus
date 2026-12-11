@@ -667,6 +667,32 @@ pub unsafe extern "C" fn nm_build_set_head(b: *mut NmBuild, raise: f32, grow: f3
     0
 }
 
+// Edit a collider before agent creation. Local XYZ offset moves the physical
+// centre without moving either endpoint of any connected joint.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_build_edit_part(b: *mut NmBuild, index: i32, x: f32, y: f32, z: f32, radial: f32, axial: f32) -> i32 {
+    let Some(b) = (unsafe { b.as_mut() }) else { return fail(NM_E_ARG, "null build") };
+    if index < 0 || index as usize >= b.build.parts.len() || b.frames.len() != b.build.parts.len()
+        || ![x,y,z].iter().all(|v| v.is_finite() && v.abs() <= 0.5)
+        || ![radial,axial].iter().all(|v| v.is_finite() && (0.35..=2.5).contains(v)) {
+        return fail(NM_E_ARG, "invalid body part edit");
+    }
+    let k = index as usize;
+    let delta = Vec3::new(x,y,z) / b.scale;
+    let frame = &mut b.frames[k];
+    frame.translation += frame.rotation * delta;
+    let p = &mut b.build.parts[k];
+    p.anchor -= delta;
+    p.radius *= radial;
+    p.half *= axial;
+    p.boxed = p.boxed.map(|e| e * Vec3::new(radial,axial,radial));
+    // Keep native joint topology, mass, muscle and limit profiles intact.
+    for c in b.build.parts.iter_mut().filter(|c| c.parent == Some(k)) {
+        c.anchor_parent -= delta;
+    }
+    0
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_build_sized(build: *const NmBuild, legs: f32, arms: f32, trunk: f32, width: f32, head: f32, neck: f32, kg: f32, height: f32) -> *mut NmBuild {
     let Some(b) = (unsafe { build.as_ref() }) else {
