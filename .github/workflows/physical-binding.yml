@@ -46,6 +46,16 @@ jobs:
           bash bridge/build.sh
           python bridge/build_windows.py
           python tools/check_native_abi.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: physical-binding-verified-bridges
+          path: |
+            sandbox/bin/libdelirium_studio.so
+            sandbox/bin/linux/libdelirium_studio.so
+            sandbox/bin/windows/delirium_studio.dll
+          if-no-files-found: error
+      # The studio and scene test require project autoloads (GlassUI, PCBindings).
+      # Compile them through the scene, not --check-only --script.
       - name: Validate GDScript and native character creator
         env:
           XDG_DATA_HOME: /tmp/phoria-binding-user
@@ -58,11 +68,11 @@ jobs:
           timeout 240 /tmp/godot/Godot* --headless --editor --import --path . --quit 2>&1 | tee /tmp/binding-import.log
           if grep -Eq 'Parse Error|Failed to load script' /tmp/binding-import.log; then exit 1; fi
           # Check dependencies separately so a failed inherited script cannot hide its root parse error.
-          for script in scripts/creator_authoring.gd scripts/physical_binding.gd scripts/creator_mods.gd scripts/creator_studio.gd scripts/studio.gd tests/creator_studio_smoke.gd; do
+          for script in scripts/creator_authoring.gd scripts/physical_binding.gd scripts/creator_mods.gd scripts/creator_studio.gd; do
             echo "Checking $script"
             timeout 45 /tmp/godot/Godot* --headless --path . --check-only --script "res://$script" 2>&1 | tee -a /tmp/binding-parse.log
           done
-          if grep -Eq 'Parse Error|Failed to load script|SCRIPT ERROR' /tmp/binding-parse.log; then exit 1; fi
+          if grep -Eq 'Parse Error|Compile Error|Failed to load script|SCRIPT ERROR' /tmp/binding-parse.log; then exit 1; fi
           timeout 180 /tmp/godot/Godot* --headless --path . res://tests/creator_studio_smoke.tscn -- --studio-direct 2>&1 | tee /tmp/binding-smoke.log
           if grep -q 'SCRIPT ERROR' /tmp/binding-smoke.log; then exit 1; fi
           grep -q '^RESULT 0 failures' /tmp/binding-smoke.log
