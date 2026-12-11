@@ -1,0 +1,36 @@
+name: Preserve already verified physical binding binaries
+on:
+  push:
+    branches: [physical-binding-verified-binaries]
+    paths: ['.github/workflows/preserve-physical-binding.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the successful existing artifact (no compilation)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 48845038194 --repo lucsss86/Open-Delirium-PlusPlus --name Phoria-Physical-Binding-small-patch --dir /tmp/verified
+          cd /tmp/verified
+          sha256sum -c <<'HASHES'
+          32546ac9010f3e1df211f7db3748271af6bbeadfaf4c1ade92703dfbda3e3789  bin/libdelirium_room.so
+          533eb537973d7b61947c57ec3d7fc22dadbbc391fdf33cc363196e474943f546  bin/libdelirium_studio.so
+          7e3423a6c6c8e767afbd7fd683437fb76b207c5d7763f99efbe00672afe03109  bin/linux/libdelirium_room.so
+          89dd773969a911d4b494fa5637933886476ce23cd6682519aef4fabd1b147a8a  bin/linux/libdelirium_studio.so
+          1b89b229be05226347f0240c556a96efe3e8c43b47a3fbb364afa92f1cff1b44  bin/windows/delirium_physics.dll
+          46ebf04bedd98183814d2167441b2be69127a3201692d2417bfea68192ab8e33  bin/windows/delirium_studio.dll
+          HASHES
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p verified-physical-binding
+          cp -a /tmp/verified/bin verified-physical-binding/
+          cp /tmp/verified/BUILD.txt verified-physical-binding/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f verified-physical-binding
+          git commit -m 'Preserve verified physical binding libraries from successful run 48845038194'
+          git push origin HEAD:physical-binding-verified-binaries
