@@ -5,7 +5,7 @@
 use super::*;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum PsBalanceMode { Adaptive=0, BalancerPriority=1, Developer=2 }
+pub enum PsBalanceMode { Adaptive=0, BalancerPriority=1, Developer=2, SoftIdle=3 }
 #[derive(Clone,Copy,Debug)]
 pub struct PsAnimateStableConfig {
     pub mode:PsBalanceMode,pub weight:f32,pub stiffness:f32,pub damping_ratio:f32,
@@ -101,6 +101,8 @@ impl Agent {
                 PsBalanceMode::Adaptive=>if reserved{0.0}else{(1.0-demand).powi(2)},
                 PsBalanceMode::BalancerPriority=>if reserved||stepping{0.0}else{0.65},
                 PsBalanceMode::Developer=>if reserved{1.0-s.config.balance_influence}else{1.0-demand*s.config.balance_influence},
+                // Idle never competes with steps; arms retain a larger pose budget than load-bearing joints.
+                PsBalanceMode::SoftIdle=>if stepping{0.0}else if legs.contains(&i){0.12*(1.0-demand).powi(2)}else if spine.contains(&i){0.40*(1.0-demand).powi(2)}else{(1.0-demand).powi(2)},
             };}
             let target=if active{s.weights[i]*s.config.weight*budget}else{0.0};
             if locked||reacting||gone||constrained||protected||unsafe_stance||budget==0.0{s.effective[i]=0.0;}
@@ -114,8 +116,15 @@ impl Agent {
                 let next=current+(desired-current).clamp(-s.config.max_speed*dt,s.config.max_speed*dt);
                 s.smoothed[i][axis]=if s.additive{next-base}else{next};out.eff[i].desired[axis]=base+(next-base)*w;
             }
-            if s.config.stiffness>0.0{let e=&mut out.eff[i];e.strength+=(s.config.stiffness*s.config.stiffness-e.strength)*w;
-                e.damping+=(2.0*s.config.stiffness*s.config.damping_ratio-e.damping)*w;}
+            if s.config.stiffness>0.0{let e=&mut out.eff[i];
+                let mut strength=s.config.stiffness*s.config.stiffness;let mut damping=2.0*s.config.stiffness*s.config.damping_ratio;
+                let mut tone_w=w;
+                if s.config.mode==PsBalanceMode::SoftIdle {
+                    // Pose attraction and muscle tone are distinct: never stiffen the native drive.
+                    strength=strength.min(e.strength);damping=damping.min(e.damping);
+                    if !legs.contains(&i)&&!spine.contains(&i){tone_w=(w*1.25).min(1.0);}
+                }
+                e.strength+=(strength-e.strength)*tone_w;e.damping+=(damping-e.damping)*tone_w;}
         }
         s.status=[s.enabled as u8 as f32,s.config.mode as u8 as f32,balancing as u8 as f32,s.effective.iter().filter(|&&w|w>0.0001).count() as f32,
             s.effective.iter().copied().fold(0.0,f32::max),demand,s.age,reason as f32];

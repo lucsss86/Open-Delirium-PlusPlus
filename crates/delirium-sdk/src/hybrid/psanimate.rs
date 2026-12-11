@@ -10,7 +10,7 @@ pub(super) fn gate(a:&mut NmAgent){
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_agent_psanimate_configure(a:*mut NmAgent,mode:i32,params:*const f32,len:i32)->i32{
-    let a=agent!(a);let mode=match mode{0=>PsBalanceMode::Adaptive,1=>PsBalanceMode::BalancerPriority,2=>PsBalanceMode::Developer,_=>return fail(NM_E_ARG,"invalid PS balance mode")};
+    let a=agent!(a);let mode=match mode{0=>PsBalanceMode::Adaptive,1=>PsBalanceMode::BalancerPriority,2=>PsBalanceMode::Developer,3=>PsBalanceMode::SoftIdle,_=>return fail(NM_E_ARG,"invalid PS balance mode")};
     let mut c=PsAnimateStableConfig{mode,..Default::default()};
     if !params.is_null(){if len!=8{return fail(NM_E_ARG,"PS configuration requires 8 floats")}
         let p=unsafe{std::slice::from_raw_parts(params,8)};
