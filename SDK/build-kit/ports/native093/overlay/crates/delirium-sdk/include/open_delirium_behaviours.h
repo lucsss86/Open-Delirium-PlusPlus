@@ -50,6 +50,8 @@ NM_API int32_t nm_agent_support_status(const NmAgent *agent, float *out, int32_t
  * States idle/disturbed/airborne/fallen/get-up; lanes attention, left/right
  * placement, left/right brace, shield, balance recovery. NULL/0 resets.
  * The recovery lane is an enable gate, other lanes are continuous weights. */
+/* Set five state rows of native messages as JSON. 0 on success. */
+NM_API int32_t nm_agent_network_program(NmAgent*, const char*);
 NM_API int32_t nm_agent_network_layers(NmAgent*, const float*, int32_t);
 
 #ifdef __cplusplus

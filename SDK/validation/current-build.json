@@ -1,6 +1,6 @@
 {
-  "source_base_commit": "9fad7865cc0d8466b19d651814cca374ec025046",
-  "milestone": "DeliriumNetwork layered native runtime",
+  "source_base_commit": "8932164234688ec89d031cad676d18ce3b0d2c86",
+  "milestone": "Native behavior network and grab-yield separation",
   "game_required": false,
   "number_mode": "provisional",
   "toolchain": "Rust 1.100.1; Android NDK r27c; LLVM-MinGW 20261215",
@@ -11,15 +11,15 @@
     "windows-x86_64-baseline"
   ],
   "validation": [
-    "native layer unit tests 3/3",
-    "Phoria live actor apply/read/reset",
-    "Phoria frame update 29/29",
-    "weak brace release 6/6",
-    "old Phoria native ABI preserved"
+    "Phoria network editor 25 checks, 0 failures",
+    "Weak brace enabled and disabled: 6 checks each, 0 failures",
+    "Moving character hazard detected and weak brace actuated",
+    "Animator muscle frame playback regression 0 failures",
+    "Skate map startup and physics regression 0 failures"
   ],
   "validation_limitations": [
-    "Native hazard/animal smoke has one pre-existing arm intercept/cushion assertion failure on old and new libraries",
-    "Android and Windows built but not device-launched",
-    "Complete Phoenix graph evaluation, arbitrary transition authoring and full behavior coverage remain future work"
+    "Android and Windows built and packaged but not device-launched",
+    "Some native messages are one-shot; not all provide continuous stop or blending semantics",
+    "Character hazard interaction bypass and stopping fade not separately regression-tested"
   ]
 }
