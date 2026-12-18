@@ -113,6 +113,20 @@ def prepare(root, legacy, overlay):
     s=s.replace('psanimate: Default::default(), protection_targets:', 'psanimate: Default::default(), protection_head:None,protection_targets:')
     p.write_text(s)
 
+    # Match the airborne-only policy when reconstructing the upstream source.
+    p=root/'crates/delirium/src/nm.rs';s=p.read_text()
+    marker='    pub fn arms_windmill(&mut self, w: ArmsWindmill) {'
+    assert s.count(marker)==1
+    s=s.replace(marker, """    pub fn airborne_for_windmill(&self) -> bool {
+        let mut frames = self.doll.frames().enumerate();
+        !frames.any(|(i, f)| self.doll.collided(&[i]) ||
+            ((i == 3 || i == 6) && self.doll.recovery_foot_contact(i, f.translation)))
+    }
+"""+marker+'\n        if !self.airborne_for_windmill() { return; }')
+    marker='        self.feedback.clear();'
+    assert s.count(marker)>=1
+    s=s.replace(marker,marker+'\n        if !self.airborne_for_windmill() { self.stop_arms_windmill(); self.nm_aw.deactivate(); }',1)
+    p.write_text(s)
     core_slots=sorted({int(i) for f in (root/'crates/delirium/src').rglob('*.rs') for i in re.findall(r'kv!\((\d+)',f.read_text())})
     (d/'kv-core-slots.txt').write_text(' '.join(map(str,core_slots)))
     inventory={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'crates/delirium/src').rglob('*.rs')}

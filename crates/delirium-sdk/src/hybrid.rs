@@ -39,7 +39,7 @@ pub(crate) struct NativeNetwork {
     stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
-    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,windmill_owned:bool,program:program::Program,balance_brace:bool,
+    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,windmill_owned:bool,program:program::Program,
 }
 
 /// Status: state, support, left/right placement, shield upper/lower, hazard
@@ -224,7 +224,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     let spin=a.agent.doll.vel(0).1.length();
     let velocity=a.agent.doll.com().1;
     let risk=(spin/3.0).max((-velocity.z/3.0).max(0.0)).max(velocity.with_z(0.0).length()/4.0).clamp(0.0,1.0);
-    let active=net.enabled&&!a.dead&&!net.external_lock&&!net.program.contains("armsWindmillAdaptive")&&a.more.xr&NM_XR_WINDMILL!=0&&(state==2||state==1)&&risk>0.20&&weight>0.0
+    let active=net.enabled&&!lock&&!a.dead&&!net.external_lock&&!net.program.contains("armsWindmillAdaptive")&&a.more.xr&NM_XR_WINDMILL!=0&&state==2&&risk>0.20&&weight>0.0
         &&net.status[6]<0.25&&net.arm_weights.iter().all(|x|*x<0.12)&&!net.weak_owned;
     if active {
         if !a.agent.arms_windmill_active(){
@@ -309,16 +309,6 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     let motion=(velocity.with_z(0.0).length()/3.0).clamp(0.0,1.0);
     let turn=(spin/5.0).clamp(0.0,1.0);
     let demand=(lean*0.72+motion*0.24+turn*0.20+if stepping{0.30}else{0.0}).clamp(0.0,1.0);
-    let balance_brace=!net.program.contains("stayUpright")&&net.status[0]==1.0&&supported&&agent.balancing()&&demand>0.25;
-    if balance_brace&&!net.balance_brace {
-        let set=delirium::brace::Set::read(tp,"WEAK");
-        let mut msgs=delirium::brace::start(&set,&mut RAND.lock().unwrap_or_else(|e|e.into_inner()),false);
-        msgs.retain(|(name,_)|*name=="stayUpright");
-        nm::send_task_msgs(agent,build,world,&msgs);
-    } else if !balance_brace&&net.balance_brace {
-        nm::send_task_msgs(agent,build,world,&[("stayUpright",vec![("start",Value::Bool(false))])]);
-    }
-    net.balance_brace=balance_brace;
     let budget=if agent.balancing(){1.0-demand}else{1.0};
     net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
     let chest=(frames[14].translation+frames[18].translation)*0.5;

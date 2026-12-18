@@ -6,7 +6,9 @@ pub(super) struct Program { rows:Vec<Vec<Node>>, live:Vec<Node> }
 impl Program {
     pub(super) fn contains(&self,name:&str)->bool { self.rows.iter().flatten().any(|n|n.name==name) }
     pub(super) fn step(&mut self,a:&mut Agent,b:&Build,w:&Collision,state:usize,enabled:bool) {
-        let next=if enabled { self.rows.get(state).cloned().unwrap_or_default() } else { Vec::new() };
+        let mut next=if enabled { self.rows.get(state).cloned().unwrap_or_default() } else { Vec::new() };
+        // Authored networks cannot override the airborne-only windmill gate.
+        next.retain(|n| n.name != "armsWindmillAdaptive" || state == 2);
         for n in &self.live {
             if !next.contains(n) && matches!(n.name,"armsWindmillAdaptive"|"bodyBalance"|"bodyFoetal"|"bodyRollUp"|"catchFall"|"grab"|"headLook"|"pointArm"|"rollDownStairs"|"stayUpright") {
                 nm::send_task_msgs(a,b,w,&[(n.name,vec![("start",Value::Bool(false))])]);

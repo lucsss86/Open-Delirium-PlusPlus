@@ -1420,7 +1420,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     let legacy_windmill = !hybrid::owns_network(a);
     #[cfg(not(feature="hybrid"))]
     let legacy_windmill = true;
-    if legacy_windmill && on(a, NM_XR_WINDMILL) && fallen && !a.more.xs.was_fallen && coin() {
+    if legacy_windmill && on(a, NM_XR_WINDMILL) && a.agent.airborne_for_windmill() && fallen && !a.more.xs.was_fallen && coin() {
         send(a, w, "armsWindmillAdaptive", &[("start", b(true)), ("disableOnImpact", b(true))]);
     }
     a.more.xs.was_fallen = fallen;

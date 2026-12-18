@@ -988,7 +988,14 @@ impl Agent {
         self.nm_bw_msg = Some(w);
     }
 
+    /// Windmill may drive limbs only with no physical body/foot support.
+    pub fn airborne_for_windmill(&self) -> bool {
+        let mut frames = self.doll.frames().enumerate();
+        !frames.any(|(i, f)| self.doll.collided(&[i]) ||
+            ((i == 3 || i == 6) && self.doll.recovery_foot_contact(i, f.translation)))
+    }
     pub fn arms_windmill(&mut self, w: ArmsWindmill) {
+        if !self.airborne_for_windmill() { return; }
         self.windmill = Some(w);
         self.nm_aw_msg = Some(w);
     }
@@ -1282,6 +1289,7 @@ impl Agent {
 
     pub fn step_pre(&mut self, build: &Build, world: &Collision, dt: f32, obstacles: &[Obstacle], others: &[Capsule], pre: &mut dyn FnMut(&mut Ragdoll, f32)) {
         self.feedback.clear();
+        if !self.airborne_for_windmill() { self.stop_arms_windmill(); self.nm_aw.deactivate(); }
         (self.doll.ob_hits.clear(), self.doll.ob_hit_left.clear(), self.doll.ob_push.clear(), self.doll.contact.clear());
         let n = substeps(dt);
         for k in 0..n {
