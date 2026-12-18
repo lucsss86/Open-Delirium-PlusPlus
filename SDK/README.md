@@ -8,7 +8,7 @@ PSAnimateStable source and its integration guide are now included. [API and bala
 
 The root workspace and the historical `build-kit/` reproduction recipe include native hazard/object bracing and render-independent animal controllers. See [implementation and validation](../docs/NATIVE-HAZARD-BRACE-ANIMALS.md) and `../crates/delirium-sdk/include/open_delirium_behaviours.h` for the added API.
 
-The checked-in `bin/` libraries match the finite-mass obstacle and shared animal/cut capsule SDK from [run 48616784395](https://github.com/lucsss86/Open-Delirium-PlusPlus/actions/runs/48616784395), source commit `946bc62de4caf18d3e1c70b4140bba4206300358`. All platform builds and the existing regression suite passed. New integration and device runtime validation are separate.
+The checked-in `bin/` libraries contain the DeliriumNetwork layered runtime, Phoria's restored weak-brace/solver optimization patches and physical collider editing ABI. Linux x86-64 (AVX2), Android ARM64/ARM32 (API 26) and Windows x86-64 (baseline) were compiled locally using Rust 1.100.1. See `validation/current-build.json` for the tests and limitations. The build-kit overlay is historical; do not use it for this runtime.
 
 ```sh
 cargo build --locked -p delirium-sdk --features hybrid --release

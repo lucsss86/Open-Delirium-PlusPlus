@@ -993,6 +993,9 @@ impl Agent {
         self.nm_aw_msg = Some(w);
     }
 
+    pub fn arms_windmill_active(&self)->bool{self.windmill.is_some()}
+    pub fn stop_arms_windmill(&mut self){self.windmill=None;self.nm_aw_msg=None;}
+
     pub fn pedal_legs(&mut self, p: PedalLegs) {
         self.pedal = Some(p);
         self.nm_pd_msg = Some(p);
@@ -1699,6 +1702,8 @@ impl Agent {
                 let w = &mut self.nm_aw;
                 (w.body_stiffness, w.period, w.amplitude, w.phase) = (m.body_stiffness, m.period, m.amplitude, m.phase);
                 w.disable_on_impact = m.disable_on_impact;
+                w.arm_stiffness = m.arm_stiffness;
+                w.period = w.period.clamp(0.2,5.0);
                 w.activate(c.ch);
             }
             if self.windmill.is_none() && !self.nm_hf.active() {

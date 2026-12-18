@@ -14,4 +14,7 @@ godot = { version = "0.5", features = ["api-4-5"] }
 delirium-sdk = { path = "../.." }
 
 # Not part of the engine's workspace: its own build, so Godot isn't a dependency of the rest.
+[features]
+network-layers = ["delirium-sdk/hybrid"]
+
 [workspace]
