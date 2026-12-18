@@ -669,6 +669,30 @@ impl DeliriumRagdoll {
     }
 
     #[func]
+    fn network_layers_support(&self) -> bool { cfg!(feature="network-layers") }
+
+    #[func]
+    fn network_enable(&mut self, enabled: bool) -> bool {
+        #[cfg(feature="network-layers")]
+        { !self.agent.is_null() && check(unsafe { nm_agent_network_enable(self.agent,enabled as i32) }, "network_enable") }
+        #[cfg(not(feature="network-layers"))]
+        { let _=enabled; false }
+    }
+
+    #[func]
+    fn network_layers(&mut self, weights: PackedFloat32Array) -> bool {
+        #[cfg(feature="network-layers")]
+        {
+            if self.agent.is_null() { return false }
+            let values=weights.as_slice();
+            let ptr=if values.is_empty(){std::ptr::null()}else{values.as_ptr()};
+            return check(unsafe { nm_agent_network_layers(self.agent,ptr,values.len() as i32) }, "network_layers")
+        }
+        #[cfg(not(feature="network-layers"))]
+        { let _=weights; false }
+    }
+
+    #[func]
     fn set_reactions(&mut self, bits: i32) -> bool {
         self.take() && check(unsafe { nm_agent_set_reactions(self.agent, bits) }, "set_reactions")
     }
