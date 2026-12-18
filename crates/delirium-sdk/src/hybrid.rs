@@ -309,7 +309,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     let motion=(velocity.with_z(0.0).length()/3.0).clamp(0.0,1.0);
     let turn=(spin/5.0).clamp(0.0,1.0);
     let demand=(lean*0.72+motion*0.24+turn*0.20+if stepping{0.30}else{0.0}).clamp(0.0,1.0);
-    let balance_brace=net.status[0]==1.0&&supported&&agent.balancing()&&demand>0.25;
+    let balance_brace=!net.program.contains("stayUpright")&&net.status[0]==1.0&&supported&&agent.balancing()&&demand>0.25;
     if balance_brace&&!net.balance_brace {
         let set=delirium::brace::Set::read(tp,"WEAK");
         let mut msgs=delirium::brace::start(&set,&mut RAND.lock().unwrap_or_else(|e|e.into_inner()),false);
@@ -448,12 +448,16 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             use delirium::msg::Value::{Vec3 as V,Float as F,Int as I,Bool as B};
             nm::send_task_msgs(agent,build,world,&[
                 ("braceForImpact",vec![("pos",V(target)),("look",V(target)),("instanceIndex",I(index)),
-                    ("grabStrength",F(0.0)),("grabDistance",F(0.0)),("grabHoldTimer",F(0.0)),("grabDontLetGo",B(false)),("legStiffness",F(12.0))]),
+                    ("grabStrength",F(0.0)),("grabDistance",F(0.0)),("grabHoldTimer",F(0.0)),("grabDontLetGo",B(false)),("bodyStiffness",F(12.0)),("legStiffness",F(12.0))]),
                 ("configureBalance",vec![("stepClampScale",F(1.0))])]);
             net.weak_missing=0.0;net.status[6]=p[11];net.status[7]=p[10];
             net.hazard_status=[net.auto_hazard as u8 as f32,id as f32,p[10],p[11],p[13],4.0,4.0,0.0];
         }else if net.weak_owned{
             net.weak_missing+=dt;
+            if net.weak_missing<0.18&&!agent.fallen {
+                let gain=(1.0-net.weak_missing/0.18).clamp(0.0,1.0);
+                nm::send_task_msgs(agent,build,world,&[("braceForImpact",vec![("bodyStiffness",Value::Float(3.0+9.0*gain)),("legStiffness",Value::Float(6.0+6.0*gain))])]);
+            }
             if net.weak_missing>=0.18||agent.fallen{
                 agent.release_network_brace();net.weak_owned=false;net.weak_missing=0.0;
                 use delirium::msg::Value::Float as F;
