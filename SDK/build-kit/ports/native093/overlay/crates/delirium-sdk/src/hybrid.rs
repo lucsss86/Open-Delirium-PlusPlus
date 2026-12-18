@@ -1,6 +1,8 @@
 //! Godot compatibility API for the actual upstream 0.9.3 SDK.
 use crate::*;
 mod protection;
+mod layer_weights;
+use layer_weights::*;
 use protection::*;
 use delirium::hazard as hz;
 mod animals;
@@ -26,7 +28,7 @@ pub(crate) struct NativeNetwork {
     stable:f32,down:f32,pose_owned:bool,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
-    shield_pose:Vec<Transform>,status:[f32;12],
+    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,
 }
 
 /// Status: state, support, left/right placement, shield upper/lower, hazard
@@ -53,6 +55,21 @@ pub unsafe extern "C" fn nm_agent_network_lock(a:*mut NmAgent,locked:i32)->i32{
     a.more.network.external_lock=locked!=0;
     if locked!=0{a.agent.set_protection_targets([None;2])}0
 }
+/// Optional authored layer weights: 5 states x 7 lanes, row-major.
+/// NULL/0 restores the original policy. Reject invalid input without changing
+/// the actor. The actual native state and lock rules remain authoritative.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_network_layers(a:*mut NmAgent,values:*const f32,len:i32)->i32{
+    let a=agent!(a);
+    if a.build.parts.len()!=21{return fail(NM_E_STATE,"network layers require a 21-part native body")}
+    if values.is_null() && len==0 {a.more.network.layer_weights=LayerWeights::default();return 0}
+    if values.is_null()||len!=SIZE as i32{return fail(NM_E_ARG,"network layers requires 35 floats or NULL/0")}
+    let Some(weights)=LayerWeights::parse(unsafe{std::slice::from_raw_parts(values,SIZE)}) else {
+        return fail(NM_E_ARG,"network layer weights must be finite in [0,1]")
+    };
+    a.more.network.layer_weights=weights;0
+}
+
 /// Z-up, world space: target[3], outward normal[3], point velocity[3], mass,
 /// impact time, active danger, passive importance, unbraceable-hazards flag.
 /// Geometry/perception is supplied by the host; this is not a port of the full
@@ -186,6 +203,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     net.down=if !supported&&body&&velocity.length()<0.85&&spin<1.0{net.down+dt}else{0.0};
     net.status[0]=if supported{if net.stable>=0.2{0.0}else{1.0}}else if !feet&&!body{2.0}else if net.down>=0.35{4.0}else{3.0};
     net.status[1]=supported as u8 as f32;net.status[8]=(net.status[0]==4.0) as u8 as f32;
+    let layers=net.layer_weights.state(net.status[0] as usize);
     // Instant same-body catch: genuine native foot contact near walkable ground.
     // Distinguish a new landing/raised stance from a DBM failure on the same
     // support episode. Never repeatedly restart a balancer that chose to fall.
@@ -198,7 +216,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     if !feet || up.z<0.42 || pelvis.z-frames[3].translation.z.min(frames[6].translation.z)<0.22 {
         net.restore_latched=false;
     }
-    if recovery_support&&a.agent.fallen&&!net.restore_latched {
+    if layers[RECOVERY]>0.0&&recovery_support&&a.agent.fallen&&!net.restore_latched {
         net.restore_latched=true;
         a.agent.body_balance_stop();a.agent.fallen=false;
         with_tp(|tp|nm::task_balance(&mut a.agent,&a.build,&w.0,tp,"*",None,false));
@@ -235,7 +253,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
         // default radius is 0.5m. Delirium neck effectors supply the actuator.
         let (shift,avoid)=head_avoid(&mut net.head_avoid,frames[12].translation,target,normal,p[12].max(p[11]),0.5,dt);
         a.agent.set_protection_head(Some(nm::ProtectionHead{gaze:target+object_velocity*0.5,velocity:object_velocity,
-            shift,look_weight:p[12].max(p[11]).clamp(0.0,1.0)*budget,avoid_weight:avoid*budget}));
+            shift,look_weight:p[12].max(p[11]).clamp(0.0,1.0)*budget*layers[ATTENTION],avoid_weight:avoid*budget*layers[ATTENTION]}));
         {
             for side in 0..2{
                 let (shoulder,elbow,hand)=if side==0{(14,15,16)}else{(18,19,20)};
@@ -243,7 +261,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
                 let length=shoulder_pos.distance(frames[elbow].translation)+frames[elbow].translation.distance(frames[hand].translation);
                 // Connected original ArmBrace geometry adjustment, intercept and
                 // contact-cushion request. Delirium retains root/balance ownership.
-                if net.auto_hazard&&net.brace_enabled&&p[11]>0.0&&output.shield<1.0 && !a.agent.doll.hazard_contact(12,id) && !a.agent.doll.grips.iter().any(|g|g.0==hand) {
+                if layers[BRACE_LEFT+side]>0.0&&net.auto_hazard&&net.brace_enabled&&p[11]>0.0&&output.shield<1.0 && !a.agent.doll.hazard_contact(12,id) && !a.agent.doll.grips.iter().any(|g|g.0==hand) {
                     if let Some(place)=hz::arm_place(&mut net.brace_doing[side],target,normal,shoulder_pos,chest,a.agent.doll.com().0,right,chest,up,forward){
                         let obstacle=w.1.iter().find(|o|o.id==id);
                         let point=obstacle.map_or(place,|o|hz::nearest_on_box(o,place));
@@ -285,7 +303,10 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     // Smooth each physical arm independently; give corrective stepping a
     // quick release and let a persistent threat raise the arms again afterward.
     for side in 0..2{
-        let desired=targets[side].map_or(0.0,|t|t.importance)*budget;
+        let lane=targets[side].or(net.arm_targets[side]).map_or(PLACE_LEFT+side,|t|if t.brace||t.wall{BRACE_LEFT+side}else{PLACE_LEFT+side});
+        let authored=layers[lane];
+        if authored==0.0{targets[side]=None;net.arm_targets[side]=None;net.arm_weights[side]=0.0;net.status[2+side]=0.0;continue}
+        let desired=targets[side].map_or(0.0,|t|t.importance)*budget*authored;
         if let Some(t)=targets[side]{net.arm_targets[side]=Some(t);}
         let rate=if demand>0.50&&desired<net.arm_weights[side]{18.0}else if desired>net.arm_weights[side]{13.0}else{5.0};
         net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt).exp());
@@ -294,7 +315,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
         if targets[side].is_none(){net.arm_targets[side]=None;}
     }
     let mut shield=shield_management(&mut net.shield,shield_direction,shield_importance,supported,forward,right,up,1.0,dt);
-    shield.upper*=budget;shield.lower*=if a.agent.balancing(){0.0}else{budget};
+    shield.upper*=budget*layers[SHIELD];shield.lower*=if a.agent.balancing(){0.0}else{budget*layers[SHIELD]};
     net.status[4]=shield.upper;net.status[5]=shield.lower;net.status[11]=shield.yaw;
     if shield.upper>0.0{
         if net.shield_pose.len()==21{
