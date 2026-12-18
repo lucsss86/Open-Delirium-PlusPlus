@@ -1,17 +1,25 @@
 {
-  "source_commit": "946bc62de4caf18d3e1c70b4140bba4206300358",
-  "run_id": 48616784395,
-  "milestone": "native-finite-mass-collision",
+  "source_base_commit": "9fad7865cc0d8466b19d651814cca374ec025046",
+  "milestone": "DeliriumNetwork layered native runtime",
   "game_required": false,
   "number_mode": "provisional",
+  "toolchain": "Rust 1.100.1; Android NDK r27c; LLVM-MinGW 20261215",
   "platforms": [
     "android-arm64",
+    "android-arm32",
     "linux-x86_64",
-    "windows-x86_64"
+    "windows-x86_64-baseline"
   ],
-  "required_exports": 134,
-  "missing_exports": 0,
+  "validation": [
+    "native layer unit tests 3/3",
+    "Phoria live actor apply/read/reset",
+    "Phoria frame update 29/29",
+    "weak brace release 6/6",
+    "old Phoria native ABI preserved"
+  ],
   "validation_limitations": [
-    "Native regression suite and platform builds passed; new mass/animal/cut integration and device gameplay still need direct runtime validation."
+    "Native hazard/animal smoke has one pre-existing arm intercept/cushion assertion failure on old and new libraries",
+    "Android and Windows built but not device-launched",
+    "Complete Phoenix graph evaluation, arbitrary transition authoring and full behavior coverage remain future work"
   ]
 }

@@ -16,6 +16,13 @@ mod bodyturn;
     match delirium_data::kv::unlock_own(unsafe{text(profile)}){
         Ok(missing)=>missing.len() as i32,Err(e)=>fail(NM_E_PARSE,format!("nm_unlock_own: {e}"))}
 }
+fn release_weak(a:&mut NmAgent){
+    if a.more.network.weak_owned{
+        a.agent.release_network_brace();a.more.network.weak_owned=false;a.more.network.weak_missing=0.0;
+        // Restore only the balance option borrowed by the weak-brace actuator.
+        let mut config=a.agent.network_balance_config();config.step_clamp_scale=a.more.network.weak_steps;a.agent.configure_balance(config);a.agent.msgs.configure_balance.step_clamp_scale=config.step_clamp_scale;
+    }
+}
 /// Public no-game fork's authored fixture. The host may instead load its own
 /// private Fred profile using the original nm_init_character entrypoint.
 #[unsafe(no_mangle)] pub unsafe extern "C" fn nm_own_character(buf:*mut c_char,len:i32)->i32{
@@ -26,12 +33,12 @@ mod bodyturn;
 struct HazardGaze {id:i32,point:Vec3,centre:Vec3,velocity:Vec3,still:f32,missing:f32,weight:f32}
 #[derive(Default)]
 pub(crate) struct NativeNetwork {
-    sensor:NativeSensors,enabled:bool,auto_hazard:bool,brace_enabled:bool,brace_doing:[bool;2],hazard_status:[f32;8],external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
+    sensor:NativeSensors,enabled:bool,auto_hazard:bool,brace_enabled:bool,weak_brace:bool,weak_owned:bool,weak_missing:f32,weak_steps:f32,brace_doing:[bool;2],hazard_status:[f32;8],external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
     arms:[PlacementState;2],head_avoid:HeadAvoid,hazard_state:HazardState,shield:ShieldManagement,
     stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
-    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,
+    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,windmill_owned:bool,
 }
 
 /// Status: state, support, left/right placement, shield upper/lower, hazard
@@ -45,7 +52,7 @@ pub unsafe extern "C" fn nm_agent_network_status(a:*const NmAgent,out:*mut f32,l
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_agent_network_enable(a:*mut NmAgent,on:i32)->i32{
     let a=agent!(a);if a.build.parts.len()!=21{return fail(NM_E_STATE,"native network currently requires the Fred 21-part layout")}
-    if on==0{release_pose(a);}
+    if on==0{release_pose(a);release_weak(a);release_windmill(a);}
     a.more.network.enabled=on!=0;
     // The authored automatic dodge is never part of this network.
     a.more.xr&=!NM_XR_DODGE;
@@ -54,11 +61,11 @@ pub unsafe extern "C" fn nm_agent_network_enable(a:*mut NmAgent,on:i32)->i32{
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_agent_network_lock(a:*mut NmAgent,locked:i32)->i32{
-    let a=agent!(a);if locked!=0{release_pose(a);}
+    let a=agent!(a);if locked!=0{release_pose(a);release_weak(a);release_windmill(a);}
     a.more.network.external_lock=locked!=0;
     if locked!=0{a.agent.set_protection_targets([None;2])}0
 }
-/// Optional authored layer weights: 5 states x 7 lanes, row-major.
+/// Optional authored layer weights: 5 states x 9 lanes, row-major; accepts legacy 35 floats.
 /// NULL/0 restores the original policy. Reject invalid input without changing
 /// the actor. The actual native state and lock rules remain authoritative.
 #[unsafe(no_mangle)]
@@ -66,13 +73,33 @@ pub unsafe extern "C" fn nm_agent_network_layers(a:*mut NmAgent,values:*const f3
     let a=agent!(a);
     if a.build.parts.len()!=21{return fail(NM_E_STATE,"network layers require a 21-part native body")}
     if values.is_null() && len==0 {a.more.network.layer_weights=LayerWeights::default();return 0}
-    if values.is_null()||len!=SIZE as i32{return fail(NM_E_ARG,"network layers requires 35 floats or NULL/0")}
-    let Some(weights)=LayerWeights::parse(unsafe{std::slice::from_raw_parts(values,SIZE)}) else {
+    if values.is_null()||(len!=SIZE as i32&&len!=35){return fail(NM_E_ARG,"network layers requires 45 or 35 floats or NULL/0")}
+    let Some(weights)=LayerWeights::parse(unsafe{std::slice::from_raw_parts(values,len as usize)}) else {
         return fail(NM_E_ARG,"network layer weights must be finite in [0,1]")
     };
     a.more.network.layer_weights=weights;0
 }
 
+/// Read the current state's authored weight; -1 means invalid actor/lane.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_network_lane_weight(a:*const NmAgent,lane:i32)->f32{
+    let Some(a)=(unsafe{a.as_ref()}) else{return -1.0};
+    if lane<0||lane>=LANES as i32{return -1.0}
+    if !a.more.network.enabled{return 1.0}
+    a.more.network.layer_weights.state(a.more.network.status[0] as usize)[lane as usize]
+}
+/// Native grip constraints, left bit 0, right bit 1. Not guessed from proximity.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_grip_mask(a:*const NmAgent)->i32{
+    let a=agent_ref!(a);let mut mask=0;
+    for grip in &a.agent.doll.grips{if grip.0==16{mask|=1}if grip.0==20{mask|=2}}
+    mask
+}
+pub(crate) fn owns_network(a:&NmAgent)->bool{a.more.network.enabled}
+pub(crate) fn ledge_allowed(a:&NmAgent)->bool{!owns_network(a)||a.more.network.layer_weights.state(a.more.network.status[0] as usize)[LEDGE]>0.0}
+fn release_windmill(a:&mut NmAgent){
+    if a.more.network.windmill_owned {a.agent.stop_arms_windmill();a.more.network.windmill_owned=false;}
+}
 /// Z-up, world space: target[3], outward normal[3], point velocity[3], mass,
 /// impact time, active danger, passive importance, unbraceable-hazards flag.
 /// Geometry/perception is supplied by the host; this is not a port of the full
@@ -98,8 +125,8 @@ pub unsafe extern "C" fn nm_agent_network_hazard(a:*mut NmAgent,id:i32,packet:*c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_agent_hazard_awareness(a:*mut NmAgent,on:i32,object_bracing:i32)->i32{
     if on!=0{let code=unsafe{nm_agent_network_enable(a,1)};if code!=0{return code}}
-    let a=agent!(a);a.more.network.auto_hazard=on!=0;
-    a.more.network.brace_enabled=object_bracing!=0;a.more.network.brace_doing=[false;2];
+    let a=agent!(a);release_weak(a);a.more.network.auto_hazard=on!=0;
+    a.more.network.brace_enabled=object_bracing!=0;a.more.network.weak_brace=object_bracing==2;a.more.network.brace_doing=[false;2];
     a.more.network.hazard_status=[0.0;8];a.more.network.sensor=NativeSensors::default();a.more.network.gaze_track=None;a.agent.set_protection_head(None);a.agent.set_protection_targets([None;2]);0
 }
 /// Native diagnostics: enabled, selected shape ID, impact time, urgency,
@@ -184,8 +211,26 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     let lock=net.external_lock||a.dead||a.mode==NM_MODE_FOLLOW||a.shot.is_some()||a.blast.is_some()||a.fire.is_some()
         ||a.grab.is_some()||a.tackle.is_some()||a.fall.is_some()||a.shock>0.0||a.more.pose.is_some()||a.more.script.is_some()
         ||a.more.sit.is_some()||a.more.learned.is_some()||a.more.walk.is_some()||!a.more.leash.is_empty()
-        ||a.agent.protection_native_task_busy();
+        ||a.more.jump.is_some()||if net.weak_owned{a.agent.protection_other_task_busy()}else{a.agent.protection_native_task_busy()};
     with_tp(|tp| network_native(&mut a.agent,&a.build,&w.0,&w.1,tp,&mut net,lock,a.dead,true,dt));
+    // Existing ArmsWindmillAdaptive actuator, but scheduled deterministically by
+    // physics, not a random fall trigger. Never take the arms from a protection,
+    // grab, shot, high-fall or foreign behavior; never wave in settled idle.
+    let state=net.status[0] as usize;
+    let weight=net.layer_weights.state(state)[WINDMILL];
+    let spin=a.agent.doll.vel(0).1.length();
+    let velocity=a.agent.doll.com().1;
+    let risk=(spin/3.0).max((-velocity.z/3.0).max(0.0)).clamp(0.0,1.0);
+    let active=net.enabled&&!lock&&a.more.xr&NM_XR_WINDMILL!=0&&state==2&&risk>0.20&&weight>0.0
+        &&net.status[6]<0.25&&net.arm_weights.iter().all(|x|*x<0.12)&&!net.weak_owned;
+    if active {
+        if net.windmill_owned||!a.agent.arms_windmill_active(){
+            let mut w=nm::ArmsWindmill::default();
+            w.amplitude*=weight*(0.45+0.55*risk);w.period=(1.15-0.5*risk).clamp(0.65,1.15);
+            w.phase=std::f32::consts::PI;w.disable_on_impact=true;
+            a.agent.arms_windmill(w);net.windmill_owned=true;
+        }
+    }else if net.windmill_owned{a.agent.stop_arms_windmill();net.windmill_owned=false;}
     a.more.network=net;
 }
 
@@ -214,6 +259,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     net.wall_cooldown=(net.wall_cooldown-dt).max(0.0);
     agent.set_protection_targets([None;2]);agent.set_protection_head(None);
     if !net.enabled||lock{
+        if net.weak_owned{agent.release_network_brace();net.weak_owned=false;net.weak_missing=0.0;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
         // Do not issue stop messages or remove another owner's follows.
         net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
         net.sensor=NativeSensors::default();net.wall_latch=None;net.gaze_track=None;
@@ -365,6 +411,44 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         }else if g.missing>0.8 || distance>2.2 {net.gaze_track=None;}
         else {net.gaze_track=Some(g);}
     }
+    // The optional actuator is the original WEAK brace controller, selected
+    // only after this network's real hazard perception and ownership checks.
+    if net.weak_brace && !instant_wall {
+        let live=hazard.filter(|(_,p)|net.brace_enabled&&layers[BRACE_LEFT].max(layers[BRACE_RIGHT])>0.0&&p[11]>0.05&&p[13]==0.0&&p[10]<0.70);
+        if let Some((id,p))=live.filter(|_|!agent.fallen&&up.z>0.58){
+            if !net.weak_owned{
+                net.weak_steps=agent.network_balance_config().step_clamp_scale;
+                agent.msgs.configure_balance=agent.network_balance_config();
+                let set=delirium::brace::Set::read(tp,"WEAK");
+                let mut messages=delirium::brace::start(&set,&mut RAND.lock().unwrap_or_else(|e|e.into_inner()),false);
+                // Keep the existing DBM. WEAK's 0.4 step clamp prevents normal
+                // recovery steps, and its grabbing can pull the torso over.
+                messages.retain(|(name,_)|*name!="stayUpright"&&*name!="configureBalance");
+                nm::send_task_msgs(agent,build,world,&messages);
+                net.weak_owned=true;
+            }
+            let surface=Vec3::from_slice(&p[..3]);
+            let obstacle=obstacles.iter().find(|o|o.id==id);
+            let surface=obstacle.map_or(surface,|o|hz::nearest_on_box(o,chest));
+            let (target,index)=obstacle.map_or((surface,-1),|o|(o.rot.inverse()*(surface-o.at),id));
+            use delirium::msg::Value::{Vec3 as V,Float as F,Int as I,Bool as B};
+            nm::send_task_msgs(agent,build,world,&[
+                ("braceForImpact",vec![("pos",V(target)),("look",V(target)),("instanceIndex",I(index)),
+                    ("grabStrength",F(0.0)),("grabDistance",F(0.0)),("grabHoldTimer",F(0.0)),("grabDontLetGo",B(false)),("legStiffness",F(12.0))]),
+                ("configureBalance",vec![("stepClampScale",F(1.0))])]);
+            net.weak_missing=0.0;net.status[6]=p[11];net.status[7]=p[10];
+            net.hazard_status=[net.auto_hazard as u8 as f32,id as f32,p[10],p[11],p[13],4.0,4.0,0.0];
+        }else if net.weak_owned{
+            net.weak_missing+=dt;
+            if net.weak_missing>=0.18||agent.fallen{
+                agent.release_network_brace();net.weak_owned=false;net.weak_missing=0.0;
+                use delirium::msg::Value::Float as F;
+                nm::send_task_msgs(agent,build,world,&[("configureBalance",vec![("stepClampScale",F(net.weak_steps))])]);
+            }
+        }
+        return;
+    }
+    if net.weak_owned{agent.release_network_brace();net.weak_owned=false;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
     let mut targets=[None;2];
     let mut shield_importance=0.0;let mut shield_direction=Vec3::ZERO;
     if let Some((id,p))=hazard{

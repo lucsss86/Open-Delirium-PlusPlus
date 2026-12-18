@@ -682,7 +682,7 @@ pub fn send(a: &mut Agent, build: &Build, world: &Collision, st: &mut State, msg
             a.update_params(build, world, st, msg, params.iter().any(|(n, _)| *n == "bodyPart"));
             st.upper_body_flinch.new_hit = None;
         }
-        "armsWindmillAdaptive" => if on { a.arms_windmill(st.arms_windmill_adaptive.clone()) },
+        "armsWindmillAdaptive" => if on { a.arms_windmill(st.arms_windmill_adaptive.clone()) } else { a.stop_arms_windmill() },
         "bodyBalance" => if on { a.body_balance_full(build, world, st.body_balance) } else { a.body_balance_stop() },
         "bodyFoetal" => a.body_foetal(on.then(|| st.body_foetal.clone())),
         "bodyRollUp" => if on { a.body_roll_up(st.body_roll_up.clone()) } else { a.stop_roll_up() },

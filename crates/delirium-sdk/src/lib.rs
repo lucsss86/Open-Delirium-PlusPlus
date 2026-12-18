@@ -667,6 +667,76 @@ pub unsafe extern "C" fn nm_build_set_head(b: *mut NmBuild, raise: f32, grow: f3
     0
 }
 
+// Edit a collider before agent creation. Local XYZ offset moves the physical
+// centre without moving either endpoint of any connected joint.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_build_edit_part(b: *mut NmBuild, index: i32, x: f32, y: f32, z: f32, radial: f32, axial: f32) -> i32 {
+    let Some(b) = (unsafe { b.as_mut() }) else { return fail(NM_E_ARG, "null build") };
+    if index < 0 || index as usize >= b.build.parts.len() || b.frames.len() != b.build.parts.len()
+        || ![x,y,z].iter().all(|v| v.is_finite() && v.abs() <= 0.5)
+        || ![radial,axial].iter().all(|v| v.is_finite() && (0.35..=2.5).contains(v)) {
+        return fail(NM_E_ARG, "invalid body part edit");
+    }
+    let k = index as usize;
+    let delta = Vec3::new(x,y,z) / b.scale;
+    let frame = &mut b.frames[k];
+    frame.translation += frame.rotation * delta;
+    let p = &mut b.build.parts[k];
+    p.anchor -= delta;
+    p.radius *= radial;
+    p.half *= axial;
+    p.boxed = p.boxed.map(|e| e * Vec3::new(radial,axial,radial));
+    // Keep native joint topology, mass, muscle and limit profiles intact.
+    for c in b.build.parts.iter_mut().filter(|c| c.parent == Some(k)) {
+        c.anchor_parent -= delta;
+    }
+    0
+}
+
+// Optional physical authoring extension. Rotate the actual collision frame,
+ // not the displayed mesh. Re-express adjacent anchors and native animation
+ // link bases so the unedited joint endpoints and asset-space neutral pose
+ // stay fixed. Old builds and the five-value edit ABI remain unchanged.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_build_rotate_part(b: *mut NmBuild, index: i32, x: f32, y: f32, z: f32, w: f32) -> i32 {
+    let Some(b) = (unsafe { b.as_mut() }) else { return fail(NM_E_ARG, "null build") };
+    let n = b.build.parts.len();
+    if index < 0 || index as usize >= n || b.frames.len() != n
+        || ![x,y,z,w].iter().all(|v| v.is_finite()) {
+        return fail(NM_E_ARG, "invalid body part rotation");
+    }
+    let raw = Quat::from_xyzw(x,y,z,w);
+    if !(0.99..=1.01).contains(&raw.length_squared()) {
+        return fail(NM_E_ARG, "body part rotation must be a unit quaternion");
+    }
+    let q = raw.normalize();
+    if q.xyz().length_squared() < 1.0e-12 { return 0; }
+    let inv = q.inverse();
+    let k = index as usize;
+    b.frames[k].rotation = (b.frames[k].rotation * q).normalize();
+    b.build.links.resize(n, Quat::IDENTITY);
+    b.build.links[k] = (inv * b.build.links[k]).normalize();
+    let p = &mut b.build.parts[k];
+    p.anchor = inv * p.anchor;
+    p.rest = (p.rest * q).normalize();
+    p.bind = (p.bind * q).normalize();
+    p.offset.rotation = (p.offset.rotation * q).normalize();
+    use delirium::ragdoll::Limit;
+    match &mut p.limit {
+        Limit::Bone { cf, .. } | Limit::BoneHinge { cf, .. } => *cf = (inv * *cf).normalize(),
+        _ => {}
+    }
+    for c in b.build.parts.iter_mut().filter(|c| c.parent == Some(k)) {
+        c.anchor_parent = inv * c.anchor_parent;
+        c.rest = (inv * c.rest).normalize();
+        match &mut c.limit {
+            Limit::Bone { pf, .. } | Limit::BoneHinge { pf, .. } => *pf = (inv * *pf).normalize(),
+            _ => {}
+        }
+    }
+    0
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_build_sized(build: *const NmBuild, legs: f32, arms: f32, trunk: f32, width: f32, head: f32, neck: f32, kg: f32, height: f32) -> *mut NmBuild {
     let Some(b) = (unsafe { build.as_ref() }) else {
@@ -1150,8 +1220,9 @@ pub unsafe extern "C" fn nm_world_step_agents(w: *const NmWorld, agents: *const 
         }
     }
     let before: Stepped = w.3.lock().unwrap_or_else(|e| e.into_inner()).1.clone();
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let n = (if threads > 0 { threads as usize } else { cores }).clamp(1, list.len());
+    // Explicit worker requests do not need an OS CPU/quota query every tick.
+    let requested = if threads > 0 { threads as usize } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
+    let n = requested.clamp(1, list.len());
     let per = list.len().div_ceil(n);
     let step = |chunk: &mut [&mut NmAgent]| chunk.iter_mut().map(|a| agent_step(a, w, dt, Some(&before))).find(|&r| r < 0)
         .map(|r| (r, ERR.with(|e| e.borrow().clone())));
@@ -1345,7 +1416,11 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     let now = a.clock;
     let b = |v: bool| Value::Bool(v);
     let fallen = a.agent.fallen;
-    if on(a, NM_XR_WINDMILL) && fallen && !a.more.xs.was_fallen && coin() {
+    #[cfg(feature="hybrid")]
+    let legacy_windmill = !hybrid::owns_network(a);
+    #[cfg(not(feature="hybrid"))]
+    let legacy_windmill = true;
+    if legacy_windmill && on(a, NM_XR_WINDMILL) && fallen && !a.more.xs.was_fallen && coin() {
         send(a, w, "armsWindmillAdaptive", &[("start", b(true)), ("disableOnImpact", b(true))]);
     }
     a.more.xs.was_fallen = fallen;
@@ -1425,6 +1500,10 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             send(a, w, "highFall", &[("start", b(true))]);
         }
     }
+    #[cfg(feature="hybrid")]
+    let ledge_allowed=hybrid::ledge_allowed(a);
+    #[cfg(not(feature="hybrid"))]
+    let ledge_allowed=true;
     let (go, chest) = (mv.with_z(0.0), f[CHEST].translation);
     if on(a, NM_XR_WALL) && a.more.xs.hold.is_none() && a.more.xs.fall.is_none() && go.length() > 0.4 && chest.z - me.z > 0.2 {
         let d = go.normalize();
@@ -1437,13 +1516,13 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             let head = chest.z + 0.45;
             let right = (-n).cross(Vec3::Z);
             let top = (h - n * 0.03).with_z(head);
-            let top = top.with_z(head - w.0.cast(top, -Vec3::Z, 1.5).map_or(0.0, |x| x.0));
+            let top = w.0.cast(top, -Vec3::Z, 1.5).filter(|x|x.1.z>0.65).map(|x|top.with_z(head-x.0));
             let v = Value::Vec3;
             let held = if w.0.cast(me.with_z(head), d, reach + 0.2).is_some() {
                 let at = h.with_z(chest.z);
                 send(a, w, "grab", &[("start", b(true)), ("justbrace", b(true)), ("useLeft", b(true)), ("useRight", b(true)), ("pos1", v(at + right * 0.25)), ("pos2", v(at - right * 0.25)), ("normalR", v(n)), ("normalL", v(n))]);
                 true
-            } else if top.z > me.z - 0.15 {
+            } else if let Some(top)=top.filter(|top|ledge_allowed&&top.z>me.z-0.15&&[14usize,18].iter().any(|&k|top.distance(f[k].translation)<(f[k].translation.distance(f[k+1].translation)+f[k+1].translation.distance(f[k+2].translation))*1.12)){
                 send(a, w, "grab", &[("start", b(true)), ("linegrab", b(true)), ("useLeft", b(true)), ("useRight", b(true)), ("pos1", v(top + right * 0.3)), ("pos2", v(top - right * 0.3))]);
                 true
             } else {
@@ -1719,6 +1798,19 @@ pub unsafe extern "C" fn nm_agent_get_part_transforms(a: *const NmAgent, out: *m
     let a = agent_ref!(a);
     if out.is_null() {
         return fail(NM_E_ARG, "null out");
+    }
+    // Intact actors do not need a temporary Vec of all transforms. Detached
+    // limbs retain the original override path below, in the original order.
+    if a.cuts.is_empty() {
+        let mut n = 0;
+        for (k, f) in a.agent.doll.frames().enumerate().take(parts.max(0) as usize) {
+            unsafe {
+                put3(out.add(k * 7), f.translation * a.u.len());
+                put4(out.add(k * 7 + 3), f.rotation);
+            }
+            n += 1;
+        }
+        return n;
     }
     let mut n = 0;
     for (k, f) in frames(a).into_iter().enumerate().take(parts.max(0) as usize) {
@@ -3928,4 +4020,4 @@ mod hybrid;
 #[cfg(feature="hybrid")]
 pub use hybrid::RoomNetwork;
 #[cfg(feature="hybrid")]
-pub use hybrid::{nm_agent_network_layers,nm_agent_network_enable};
+pub use hybrid::{nm_agent_network_layers,nm_agent_network_enable,nm_agent_network_lane_weight,nm_agent_grip_mask};
