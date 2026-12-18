@@ -13,7 +13,7 @@ impl Program {
             }
         }
         for n in &next {
-            if !self.live.contains(n) {
+            if !self.live.contains(n)||n.name=="stayUpright" {
                 let params=n.params.iter().map(|(k,v)|(*k,v.clone())).collect();
                 nm::send_task_msgs(a,b,w,&[(n.name,params)]);
             }
