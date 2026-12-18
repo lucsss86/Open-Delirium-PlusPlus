@@ -9,11 +9,21 @@ impl Agent {
     pub fn set_protection_head(&mut self,target:Option<ProtectionHead>){self.protection_head=target;}
 
     pub fn set_protection_targets(&mut self,targets:[Option<ProtectionTarget>;2]){self.protection_targets=targets;}
+    pub fn network_balance_config(&self)->ConfigureBalance{self.config}
+    pub fn protection_other_task_busy(&self)->bool{
+        self.nm_shot.is_some()||self.nm_hit.is_some()||self.nm_gr.active||self.nm_hf.active()
+    }
     pub fn protection_native_task_busy(&self)->bool{
-        self.nm_shot.is_some()||self.nm_hit.is_some()||self.nm_gr.active||self.nm_br.active||self.nm_hf.active()
+        self.protection_other_task_busy()||self.nm_br.active
+    }
+    /// Release only network-owned bracing. The original deactivation's DBM
+    /// stop is inappropriate when returning control to the existing balancer.
+    pub fn release_network_brace(&mut self){
+        self.brace=None;self.nm_br.active=false;self.nm_br_msg=None;self.nm_br_started=None;
+        self.nm_head.deactivate();self.nm_twist.deactivate();
     }
     pub(super) fn apply_protection_targets(&mut self,build:&Build,frames:&[Transform]){
-        if self.protection_native_task_busy(){return}
+        if self.protection_other_task_busy(){return}
         let Some(ch)=self.ch.as_mut() else{return};
         if build.parts.len()!=21{return}
         let snap=ch.clone();let body=crate::nmdbm::Body{ch:&snap,build,doll:&self.doll,frames};
