@@ -463,14 +463,16 @@ impl Artic {
     }
 
     pub fn solve_rows<const M: usize>(&self, j: [&[f64]; M]) -> [Vec<f64>; M] {
+        let opti_axes: [usize; 3] = [delirium_data::kv!(0 usize),delirium_data::kv!(1 usize),delirium_data::kv!(2 usize)];
+    let opti_stride: usize = delirium_data::kv!(6 usize);
         let (mut d, mut up) = ([[ZERO2; M]; 32], [[ZERO2; M]; 32]);
         let mut heap;
-        let n = j[0].len() / delirium_data::kv!(6 int);
+        let n = j[0].len() / opti_stride;
         let (d, up) = if n <= delirium_data::kv!(7 int) { (&mut d[..n], &mut up[..n]) } else { heap = (vec![[ZERO2; M]; n], vec![[ZERO2; M]; n]); (&mut heap.0[..], &mut heap.1[..]) };
         for (k, x) in d.iter_mut().enumerate() {
             for (x, j) in x.iter_mut().zip(j) {
-                let c = &j[delirium_data::kv!(6 int) * k..delirium_data::kv!(6 int) * k + delirium_data::kv!(6 int)];
-                *x = (Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32), Vec3::new(c[delirium_data::kv!(0 int)] as f32, c[delirium_data::kv!(1 int)] as f32, c[delirium_data::kv!(2 int)] as f32));
+                let c = &j[opti_stride * k..opti_stride * k + opti_stride];
+                *x = (Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32), Vec3::new(c[opti_axes[0]] as f32, c[opti_axes[1]] as f32, c[opti_axes[2]] as f32));
             }
         }
         self.solve_in(d, up);

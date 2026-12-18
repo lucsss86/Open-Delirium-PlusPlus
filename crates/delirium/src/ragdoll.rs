@@ -912,13 +912,42 @@ impl Block {
     }
 
     fn k(artic: &Artic, j: &[Vec<f64>; 3], self_contact: bool) -> ([Vec<f64>; 3], DMat3) {
+    let opti_stride: usize = delirium_data::kv!(6 usize);
         let mj = artic.solve_rows([&j[0][..], &j[1], &j[2]]);
-        let on: [Vec<bool>; 3] = std::array::from_fn(|a| if self_contact { vec![] } else { j[a].chunks(delirium_data::kv!(6 int)).map(|x| x.iter().any(|&v| v != 0.0)).collect() });
+        // Small articulated bodies dominate mobile contact solves. Keep the exact
+        // arithmetic/iteration order, but avoid six short-lived heap allocations
+        // per contact. Larger rigs retain the original general path below.
+        let n = j[0].len() / opti_stride;
+        if !self_contact && n <= 32 && j.iter().all(|r| r.len() == n * opti_stride) {
+            let mut on = [[false; 32]; 3];
+            let mut ans = [[[0.0; 6]; 32]; 3];
+            for a in 0..3 {
+                for (c, x) in j[a].chunks(opti_stride).enumerate() {
+                    on[a][c] = x.iter().any(|&v| v != 0.0);
+                }
+            }
+            for b in 0..3 {
+                for c in 0..n {
+                    if on[0][c] || on[1][c] || on[2][c] {
+                        ans[b][c] = artic.own(c, std::array::from_fn(|i| j[b][opti_stride * c + i]));
+                    }
+                }
+            }
+            let own = |a: usize, b: usize| -> f64 {
+                (0..n).filter(|&c| on[a][c] || on[b][c]).map(|c| {
+                    j[a][opti_stride * c..opti_stride * c + opti_stride]
+                        .iter().zip(ans[b][c]).map(|(x, y)| x * y).sum::<f64>()
+                }).sum()
+            };
+            let k = DMat3::from_cols_array_2d(&std::array::from_fn(|a| std::array::from_fn(|b| own(a, b))));
+            return (mj, k);
+        }
+        let on: [Vec<bool>; 3] = std::array::from_fn(|a| if self_contact { vec![] } else { j[a].chunks(opti_stride).map(|x| x.iter().any(|&v| v != 0.0)).collect() });
         let ans: [Vec<V6>; 3] = std::array::from_fn(|b| on[0].iter().enumerate().map(|(c, _)| if on[0][c] || on[1][c] || on[2][c] {
-            artic.own(c, std::array::from_fn(|i| j[b][delirium_data::kv!(6 int) * c + i]))
+            artic.own(c, std::array::from_fn(|i| j[b][opti_stride * c + i]))
         } else { [0.0; 6] }).collect());
         let own = |a: usize, b: usize| -> f64 {
-            (0..on[a].len()).filter(|&c| on[a][c] || on[b][c]).map(|c| j[a][delirium_data::kv!(6 int) * c..delirium_data::kv!(6 int) * c + delirium_data::kv!(6 int)].iter().zip(ans[b][c]).map(|(x, y)| x * y).sum::<f64>()).sum()
+            (0..on[a].len()).filter(|&c| on[a][c] || on[b][c]).map(|c| j[a][opti_stride * c..opti_stride * c + opti_stride].iter().zip(ans[b][c]).map(|(x, y)| x * y).sum::<f64>()).sum()
         };
         let k = DMat3::from_cols_array_2d(&std::array::from_fn(|a| std::array::from_fn(|b| {
             if self_contact { j[b].iter().zip(&mj[a]).map(|(j, m)| j * m).sum() } else { own(a, b) }
@@ -1003,6 +1032,7 @@ fn ldl_inverse(k: DMat3) -> DMat3 {
 }
 
 fn impulses(rows: &mut [Row], blocks: &mut [Block], qd: &mut [f64], vb: &mut [(DVec3, DVec3)]) {
+    let opti_stride: usize = delirium_data::kv!(6 usize);
     let cores = par_cores();
     let par = cores > 1 && blocks.len() >= delirium_data::kv!(577 int) && blocks.iter().any(|b| b.at.cut != usize::MAX);
     if !par {
@@ -1014,28 +1044,37 @@ fn impulses(rows: &mut [Row], blocks: &mut [Block], qd: &mut [f64], vb: &mut [(D
     let nz = |flat: &mut Vec<(usize, usize)>, x: usize| {
         let (j, at) = if x < bl.len() { (&bl[x].j[..], bl[x].at) } else { (std::slice::from_ref(&rw[x - bl.len()].j), rw[x - bl.len()].at) };
         let from = flat.len();
-        for c in (0..j[0].len() / delirium_data::kv!(6 int)).filter(|&c| j.iter().fold(0, |a, j| j[delirium_data::kv!(6 int) * c..delirium_data::kv!(6 int) * c + delirium_data::kv!(6 int)].iter().fold(a, |a, x| a | x.to_bits() << 1)) != 0) {
-            flat.extend((delirium_data::kv!(6 int) * c..delirium_data::kv!(6 int) * c + delirium_data::kv!(6 int)).filter(|&i| j.iter().any(|j| j[i] != 0.0)).map(|i| (i, at.of(i))));
+        for c in (0..j[0].len() / opti_stride).filter(|&c| j.iter().fold(0, |a, j| j[opti_stride * c..opti_stride * c + opti_stride].iter().fold(a, |a, x| a | x.to_bits() << 1)) != 0) {
+            flat.extend((opti_stride * c..opti_stride * c + opti_stride).filter(|&i| j.iter().any(|j| j[i] != 0.0)).map(|i| (i, at.of(i))));
         }
         from..flat.len()
     };
     let n = bl.len() + rw.len();
-    let k = if par { delirium_data::kv!(0 int) * cores } else { 1 };
-    let mut parts: Vec<(std::ops::Range<usize>, Vec<(usize, usize)>, Vec<std::ops::Range<usize>>)> =
-        (0..k).map(|i| (i * n / k..(i + 1) * n / k, Vec::with_capacity(delirium_data::kv!(23 int) * n / k), vec![])).collect();
-    par_each(&mut parts, |(xs, flat, spans)| spans.extend(xs.clone().map(|x| nz(flat, x))));
-    let (mut flat, mut bnz) = (Vec::with_capacity(delirium_data::kv!(23 int) * n), Vec::with_capacity(n));
-    for (_, f, s) in parts {
-        let o = flat.len();
-        bnz.extend(s.into_iter().map(|s| s.start + o..s.end + o));
-        flat.extend(f);
-    }
-    let rnz = bnz.split_off(bl.len());
+    let (flat, spans) = if !par {
+        // One actor/island: build the sparse rows directly instead of allocating
+        // a one-item task list, copying it, then allocating a split-off vector.
+        let mut flat = Vec::with_capacity(delirium_data::kv!(23 int) * n);
+        let spans: Vec<_> = (0..n).map(|x| nz(&mut flat, x)).collect();
+        (flat, spans)
+    } else {
+        let k = if par { delirium_data::kv!(0 int) * cores } else { 1 };
+        let mut parts: Vec<(std::ops::Range<usize>, Vec<(usize, usize)>, Vec<std::ops::Range<usize>>)> =
+            (0..k).map(|i| (i * n / k..(i + 1) * n / k, Vec::with_capacity(delirium_data::kv!(23 int) * n / k), vec![])).collect();
+        par_each(&mut parts, |(xs, flat, spans)| spans.extend(xs.clone().map(|x| nz(flat, x))));
+        let (mut flat, mut bnz) = (Vec::with_capacity(delirium_data::kv!(23 int) * n), Vec::with_capacity(n));
+        for (_, f, s) in parts {
+            let o = flat.len();
+            bnz.extend(s.into_iter().map(|s| s.start + o..s.end + o));
+            flat.extend(f);
+        }
+        (flat, bnz)
+    };
+    let (bnz, rnz) = spans.split_at(bl.len());
     if par {
-        return sweeps_par(rows, blocks, qd, vb, &flat, &bnz, &rnz, cores.min(delirium_data::kv!(23 int)));
+        return sweeps_par(rows, blocks, qd, vb, &flat, bnz, rnz, cores.min(delirium_data::kv!(23 int)));
     }
     for _ in 0..SWEEPS() {
-        let mut moved: f64 = blocks.iter_mut().zip(&bnz).map(|(b, nz)| b.solve(qd, &flat[nz.clone()], vb)).sum();
+        let mut moved: f64 = blocks.iter_mut().zip(bnz).map(|(b, nz)| b.solve(qd, &flat[nz.clone()], vb)).sum();
         for r in 0..rows.len() {
             moved += row_step(rows, r, 0, &flat[rnz[r].clone()], qd);
         }
@@ -5075,8 +5114,9 @@ impl Ragdoll {
 }
 
 fn point_row(n_links: usize, xr: DVec3, k: usize, at: DVec3, n: DVec3) -> Vec<f64> {
-    let mut r = vec![0.0; delirium_data::kv!(6 int) * n_links];
-    r[delirium_data::kv!(6 int) * k..delirium_data::kv!(6 int) * k + delirium_data::kv!(6 int)].copy_from_slice(&v6(n, (at - xr).cross(n)));
+    let opti_stride: usize = delirium_data::kv!(6 usize);
+    let mut r = vec![0.0; opti_stride * n_links];
+    r[opti_stride * k..opti_stride * k + opti_stride].copy_from_slice(&v6(n, (at - xr).cross(n)));
     r
 }
 

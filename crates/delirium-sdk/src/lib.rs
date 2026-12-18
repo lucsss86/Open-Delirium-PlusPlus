@@ -1220,8 +1220,9 @@ pub unsafe extern "C" fn nm_world_step_agents(w: *const NmWorld, agents: *const 
         }
     }
     let before: Stepped = w.3.lock().unwrap_or_else(|e| e.into_inner()).1.clone();
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let n = (if threads > 0 { threads as usize } else { cores }).clamp(1, list.len());
+    // Explicit worker requests do not need an OS CPU/quota query every tick.
+    let requested = if threads > 0 { threads as usize } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
+    let n = requested.clamp(1, list.len());
     let per = list.len().div_ceil(n);
     let step = |chunk: &mut [&mut NmAgent]| chunk.iter_mut().map(|a| agent_step(a, w, dt, Some(&before))).find(|&r| r < 0)
         .map(|r| (r, ERR.with(|e| e.borrow().clone())));
@@ -1415,7 +1416,11 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     let now = a.clock;
     let b = |v: bool| Value::Bool(v);
     let fallen = a.agent.fallen;
-    if on(a, NM_XR_WINDMILL) && fallen && !a.more.xs.was_fallen && coin() {
+    #[cfg(feature="hybrid")]
+    let legacy_windmill = !hybrid::owns_network(a);
+    #[cfg(not(feature="hybrid"))]
+    let legacy_windmill = true;
+    if legacy_windmill && on(a, NM_XR_WINDMILL) && fallen && !a.more.xs.was_fallen && coin() {
         send(a, w, "armsWindmillAdaptive", &[("start", b(true)), ("disableOnImpact", b(true))]);
     }
     a.more.xs.was_fallen = fallen;
@@ -1495,6 +1500,10 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             send(a, w, "highFall", &[("start", b(true))]);
         }
     }
+    #[cfg(feature="hybrid")]
+    let ledge_allowed=hybrid::ledge_allowed(a);
+    #[cfg(not(feature="hybrid"))]
+    let ledge_allowed=true;
     let (go, chest) = (mv.with_z(0.0), f[CHEST].translation);
     if on(a, NM_XR_WALL) && a.more.xs.hold.is_none() && a.more.xs.fall.is_none() && go.length() > 0.4 && chest.z - me.z > 0.2 {
         let d = go.normalize();
@@ -1507,13 +1516,13 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             let head = chest.z + 0.45;
             let right = (-n).cross(Vec3::Z);
             let top = (h - n * 0.03).with_z(head);
-            let top = top.with_z(head - w.0.cast(top, -Vec3::Z, 1.5).map_or(0.0, |x| x.0));
+            let top = w.0.cast(top, -Vec3::Z, 1.5).filter(|x|x.1.z>0.65).map(|x|top.with_z(head-x.0));
             let v = Value::Vec3;
             let held = if w.0.cast(me.with_z(head), d, reach + 0.2).is_some() {
                 let at = h.with_z(chest.z);
                 send(a, w, "grab", &[("start", b(true)), ("justbrace", b(true)), ("useLeft", b(true)), ("useRight", b(true)), ("pos1", v(at + right * 0.25)), ("pos2", v(at - right * 0.25)), ("normalR", v(n)), ("normalL", v(n))]);
                 true
-            } else if top.z > me.z - 0.15 {
+            } else if let Some(top)=top.filter(|top|ledge_allowed&&top.z>me.z-0.15&&[14usize,18].iter().any(|&k|top.distance(f[k].translation)<(f[k].translation.distance(f[k+1].translation)+f[k+1].translation.distance(f[k+2].translation))*1.12)){
                 send(a, w, "grab", &[("start", b(true)), ("linegrab", b(true)), ("useLeft", b(true)), ("useRight", b(true)), ("pos1", v(top + right * 0.3)), ("pos2", v(top - right * 0.3))]);
                 true
             } else {
@@ -1789,6 +1798,19 @@ pub unsafe extern "C" fn nm_agent_get_part_transforms(a: *const NmAgent, out: *m
     let a = agent_ref!(a);
     if out.is_null() {
         return fail(NM_E_ARG, "null out");
+    }
+    // Intact actors do not need a temporary Vec of all transforms. Detached
+    // limbs retain the original override path below, in the original order.
+    if a.cuts.is_empty() {
+        let mut n = 0;
+        for (k, f) in a.agent.doll.frames().enumerate().take(parts.max(0) as usize) {
+            unsafe {
+                put3(out.add(k * 7), f.translation * a.u.len());
+                put4(out.add(k * 7 + 3), f.rotation);
+            }
+            n += 1;
+        }
+        return n;
     }
     let mut n = 0;
     for (k, f) in frames(a).into_iter().enumerate().take(parts.max(0) as usize) {
@@ -3997,3 +4019,5 @@ pub unsafe extern "C" fn nm_scene_replay(path: *const c_char, seconds: f32, buf:
 mod hybrid;
 #[cfg(feature="hybrid")]
 pub use hybrid::RoomNetwork;
+#[cfg(feature="hybrid")]
+pub use hybrid::{nm_agent_network_layers,nm_agent_network_enable,nm_agent_network_lane_weight,nm_agent_grip_mask};

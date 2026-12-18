@@ -64,6 +64,16 @@ NM_API int32_t nm_agent_psanimate_effective_weights(const NmAgent*, float* out, 
 /* Read-only native contact/posture eligibility; 8 outputs, no recovery timer. */
 NM_API int32_t nm_agent_support_status(const NmAgent *agent, float *out, int32_t length);
 
+/* Authored layered network: 45 weights, row-major (legacy 35 accepted).
+ * States idle/disturbed/airborne/fallen/get-up; lanes attention, left/right
+ * placement, left/right brace, shield, balance recovery, windmill, ledge. NULL/0 resets.
+ * The recovery lane is an enable gate, other lanes are continuous weights. */
+/* Set five state rows of native messages as JSON. 0 on success. */
+NM_API int32_t nm_agent_network_program(NmAgent*, const char*);
+NM_API int32_t nm_agent_network_layers(NmAgent*, const float*, int32_t);
+NM_API float nm_agent_network_lane_weight(const NmAgent*, int32_t);
+NM_API int32_t nm_agent_grip_mask(const NmAgent*);
+
 #ifdef __cplusplus
 }
 #endif
