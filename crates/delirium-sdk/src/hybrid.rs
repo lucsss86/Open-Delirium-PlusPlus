@@ -1,6 +1,7 @@
 //! Godot compatibility API for the actual upstream 0.9.3 SDK.
 use crate::*;
 mod protection;
+mod program;
 mod layer_weights;
 use layer_weights::*;
 use protection::*;
@@ -38,7 +39,7 @@ pub(crate) struct NativeNetwork {
     stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
-    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,windmill_owned:bool,
+    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,windmill_owned:bool,program:program::Program,balance_brace:bool,
 }
 
 /// Status: state, support, left/right placement, shield upper/lower, hazard
@@ -209,22 +210,24 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     release_pose(a);
     let mut net=std::mem::take(&mut a.more.network);
     let lock=net.external_lock||a.dead||a.mode==NM_MODE_FOLLOW||a.shot.is_some()||a.blast.is_some()||a.fire.is_some()
-        ||a.grab.is_some()||a.tackle.is_some()||a.fall.is_some()||a.shock>0.0||a.more.pose.is_some()||a.more.script.is_some()
-        ||a.more.sit.is_some()||a.more.learned.is_some()||a.more.walk.is_some()||!a.more.leash.is_empty()
-        ||a.more.jump.is_some()||if net.weak_owned{a.agent.protection_other_task_busy()}else{a.agent.protection_native_task_busy()};
+        ||a.tackle.is_some()||a.fall.is_some()||a.shock>0.0||a.more.pose.is_some()||a.more.script.is_some()
+        ||a.more.sit.is_some()||a.more.learned.is_some()||a.more.walk.is_some()
+        ||a.more.jump.is_some()||false;
     with_tp(|tp| network_native(&mut a.agent,&a.build,&w.0,&w.1,tp,&mut net,lock,a.dead,true,dt));
     // Existing ArmsWindmillAdaptive actuator, but scheduled deterministically by
     // physics, not a random fall trigger. Never take the arms from a protection,
     // grab, shot, high-fall or foreign behavior; never wave in settled idle.
     let state=net.status[0] as usize;
+    net.status[10]=(a.grab.is_some()||!a.more.leash.is_empty()) as u8 as f32;
+    net.program.step(&mut a.agent,&a.build,&w.0,state,net.enabled&&!a.dead&&!net.external_lock);
     let weight=net.layer_weights.state(state)[WINDMILL];
     let spin=a.agent.doll.vel(0).1.length();
     let velocity=a.agent.doll.com().1;
-    let risk=(spin/3.0).max((-velocity.z/3.0).max(0.0)).clamp(0.0,1.0);
-    let active=net.enabled&&!lock&&a.more.xr&NM_XR_WINDMILL!=0&&state==2&&risk>0.20&&weight>0.0
+    let risk=(spin/3.0).max((-velocity.z/3.0).max(0.0)).max(velocity.with_z(0.0).length()/4.0).clamp(0.0,1.0);
+    let active=net.enabled&&!a.dead&&!net.external_lock&&!net.program.contains("armsWindmillAdaptive")&&a.more.xr&NM_XR_WINDMILL!=0&&(state==2||state==1)&&risk>0.20&&weight>0.0
         &&net.status[6]<0.25&&net.arm_weights.iter().all(|x|*x<0.12)&&!net.weak_owned;
     if active {
-        if net.windmill_owned||!a.agent.arms_windmill_active(){
+        if !a.agent.arms_windmill_active(){
             let mut w=nm::ArmsWindmill::default();
             w.amplitude*=weight*(0.45+0.55*risk);w.period=(1.15-0.5*risk).clamp(0.65,1.15);
             w.phase=std::f32::consts::PI;w.disable_on_impact=true;
@@ -255,18 +258,9 @@ impl RoomNetwork {
 }
 fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obstacle],tp:&TaskParams,
     net:&mut NativeNetwork,lock:bool,dead:bool,recovery_enabled:bool,dt:f32) {
-    net.status=[0.0;12];net.status[10]=lock as u8 as f32;net.age+=dt;
+    net.status=[0.0;12];net.age+=dt;
     net.wall_cooldown=(net.wall_cooldown-dt).max(0.0);
     agent.set_protection_targets([None;2]);agent.set_protection_head(None);
-    if !net.enabled||lock{
-        if net.weak_owned{agent.release_network_brace();net.weak_owned=false;net.weak_missing=0.0;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
-        // Do not issue stop messages or remove another owner's follows.
-        net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
-        net.sensor=NativeSensors::default();net.wall_latch=None;net.gaze_track=None;
-        net.stable=0.0;net.down=0.0;net.arm_targets=[None;2];net.arm_weights=[0.0;2];
-        net.was_balancing=agent.balancing()&&!agent.fallen;
-        return;
-    }
     let frames:Vec<_>=agent.doll.frames().collect();
     if frames.len()!=21{return}
     let up=(frames[12].translation-frames[0].translation).normalize_or(Vec3::Z);
@@ -281,6 +275,15 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     net.down=if !supported&&body&&velocity.length()<0.85&&spin<1.0{net.down+dt}else{0.0};
     net.status[0]=if supported{if net.stable>=0.2{0.0}else{1.0}}else if !feet&&!body{2.0}else if net.down>=0.35{4.0}else{3.0};
     net.status[1]=supported as u8 as f32;net.status[8]=(net.status[0]==4.0) as u8 as f32;
+    if !net.enabled||lock{
+        if net.weak_owned{agent.release_network_brace();net.weak_owned=false;net.weak_missing=0.0;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
+        // Do not issue stop messages or remove another owner's follows.
+        net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
+        net.sensor=NativeSensors::default();net.wall_latch=None;net.gaze_track=None;
+        net.arm_targets=[None;2];net.arm_weights=[0.0;2];
+        net.was_balancing=agent.balancing()&&!agent.fallen;
+        return;
+    }
     let layers=net.layer_weights.state(net.status[0] as usize);
     // Instant same-body catch: genuine native foot contact near walkable ground.
     // Distinguish a new landing/raised stance from a DBM failure on the same
@@ -288,13 +291,13 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     let pelvis=frames[0].translation;
     let recovery_support=recovery_eligible_native(agent,dead,&frames,up,velocity,spin);
     let balancing_now=agent.balancing()&&!agent.fallen;
-    if net.was_balancing&&agent.fallen&&recovery_support{net.restore_latched=true;}
+    if balancing_now && net.stable>=0.2 {net.restore_latched=false;}
     // Rearm on a physical episode transition, never elapsed time.
     // Low posture or real loss of both foot manifolds opens a new catch.
     if !feet || up.z<0.42 || pelvis.z-frames[3].translation.z.min(frames[6].translation.z)<0.22 {
         net.restore_latched=false;
     }
-    if layers[RECOVERY]>0.0&&recovery_enabled&&recovery_support&&agent.fallen&&!net.restore_latched {
+    if layers[RECOVERY]>0.0&&recovery_enabled&&recovery_support&&(!agent.balancing()||agent.fallen)&&!net.restore_latched {
         net.restore_latched=true;
         agent.body_balance_stop();agent.fallen=false;
         nm::task_balance(agent,build,world,tp,"*",None,false);
@@ -306,11 +309,22 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     let motion=(velocity.with_z(0.0).length()/3.0).clamp(0.0,1.0);
     let turn=(spin/5.0).clamp(0.0,1.0);
     let demand=(lean*0.72+motion*0.24+turn*0.20+if stepping{0.30}else{0.0}).clamp(0.0,1.0);
+    let balance_brace=net.status[0]==1.0&&supported&&agent.balancing()&&demand>0.25;
+    if balance_brace&&!net.balance_brace {
+        let set=delirium::brace::Set::read(tp,"WEAK");
+        let mut msgs=delirium::brace::start(&set,&mut RAND.lock().unwrap_or_else(|e|e.into_inner()),false);
+        msgs.retain(|(name,_)|*name=="stayUpright");
+        nm::send_task_msgs(agent,build,world,&msgs);
+    } else if !balance_brace&&net.balance_brace {
+        nm::send_task_msgs(agent,build,world,&[("stayUpright",vec![("start",Value::Bool(false))])]);
+    }
+    net.balance_brace=balance_brace;
     let budget=if agent.balancing(){1.0-demand}else{1.0};
     net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
     let chest=(frames[14].translation+frames[18].translation)*0.5;
     let auto=if net.auto_hazard {sense_hazard(agent,world,obstacles,&frames,chest,velocity,feet,&mut net.sensor,dt)}else{None};
-    let mut hazard=auto.or_else(||net.hazard.filter(|_|net.age<0.25));
+    let manual=net.hazard.filter(|_|net.age<0.25);
+    let mut hazard=match (auto,manual){(Some(a),Some(b))=>Some(if b.1[10]<a.1[10]{b}else{a}),(a,b)=>a.or(b)};
     // The generic sphere sweep may choose a floor edge/triangle seam. Find
     // the actual vertical face independently, using its geometric normal.
     // This is the same native collision mesh, not a Godot ray/pose override.
@@ -642,6 +656,7 @@ fn sense_hazard(agent:&Agent,world:&Collision,obstacles:&[Obstacle],frames:&[Tra
     let mut best:Option<hz::Impact>=None;let mut impacts=Vec::new();
     for radius in [settings.probe_radius*0.5,settings.probe_radius]{
         for o in obstacles{
+            if o.vel.length()<0.30&&o.half.length()<0.40&&o.inv_mass>0.15{continue}
             if let Some(hit)=hz::box_impact(o,chest,velocity,radius,settings.prediction_time){
                 let h=hz::rank(hit,velocity,agent.doll.mass(),support,1.0,settings);
                 if radius==settings.probe_radius*0.5{impacts.push(h)}
@@ -670,6 +685,7 @@ fn sense_hazard(agent:&Agent,world:&Collision,obstacles:&[Obstacle],frames:&[Tra
     // estimates acceleration from consecutive native velocities (not PhysX's
     // original smoothed environment-patch acceleration).
     let passive=obstacles.iter().filter_map(|o|{
+        if o.vel.length()<0.30&&o.half.length()<0.40&&o.inv_mass>0.15{return None}
         let point=hz::nearest_on_box(o,chest);
         let (score,importance)=hz::passive_score(point,chest,accelerations[&o.id],chest_acc,
             if supported{Vec3::Z}else{Vec3::ZERO},1.0,0.5,true)?;

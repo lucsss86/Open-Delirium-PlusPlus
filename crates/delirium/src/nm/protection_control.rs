@@ -23,7 +23,7 @@ impl Agent {
         self.nm_head.deactivate();self.nm_twist.deactivate();
     }
     pub(super) fn apply_protection_targets(&mut self,build:&Build,frames:&[Transform]){
-        if self.protection_native_task_busy(){return}
+        if self.protection_other_task_busy(){return}
         let Some(ch)=self.ch.as_mut() else{return};
         if build.parts.len()!=21{return}
         let snap=ch.clone();let body=crate::nmdbm::Body{ch:&snap,build,doll:&self.doll,frames};
