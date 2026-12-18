@@ -15,7 +15,8 @@
     "Weak brace enabled and disabled: 6 checks each, 0 failures",
     "Moving character hazard detected and weak brace actuated",
     "Animator muscle frame playback regression 0 failures",
-    "Skate map startup and physics regression 0 failures"
+    "Skate map startup and physics regression 0 failures",
+    "Native program stayUpright parameter dispatch, windmill amplitude dispatch and airborne grab/Yield state, release: passed"
   ],
   "validation_limitations": [
     "Android and Windows built and packaged but not device-launched",
