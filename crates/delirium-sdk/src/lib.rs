@@ -1836,6 +1836,21 @@ pub unsafe extern "C" fn nm_agent_get_part_velocity(a: *const NmAgent, i: i32, v
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_set_collider_transform(a: *mut NmAgent, i: i32, pos: *const f32, rot: *const f32) -> i32 {
+    let a = agent!(a);
+    let Some(k) = part(a, i) else { return fail(NM_E_ARG, "no such part") };
+    if pos.is_null() || rot.is_null() { return fail(NM_E_ARG, "null collider transform"); }
+    let p = unsafe { v3(pos) } / a.u.len();
+    let q = unsafe { Quat::from_xyzw(*rot, *rot.add(1), *rot.add(2), *rot.add(3)) };
+    if !p.is_finite() || !q.is_finite() || q.length_squared() < 1e-8 {
+        return fail(NM_E_ARG, "invalid collider transform");
+    }
+    a.build.parts[k].collision_offset = p;
+    a.build.parts[k].collision_rotation = q.normalize();
+    0
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_agent_set_part_state(a: *mut NmAgent, i: i32, pos: *const f32, rot: *const f32, vel: *const f32, angvel: *const f32) -> i32 {
     let a = agent!(a);
     let Some(k) = part(a, i) else { return fail(NM_E_ARG, "no such part") };
