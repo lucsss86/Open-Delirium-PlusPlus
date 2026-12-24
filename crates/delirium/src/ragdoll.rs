@@ -3403,10 +3403,7 @@ impl Ragdoll {
         if rage_meet && !first && !skip {
             for (i, p) in build.parts.iter().enumerate().filter(|&(i, _)| pose[i].is_none() && !self.fresh) {
                 let (tm, x, xw) = (turns[i], self.bodies[i].x, self.bound_world(i));
-                let shape = match p.boxed {
-                    Some(e) => gjk::Shape::Box(e - Vec3::splat(BOX_MARGIN()), BOX_MARGIN()),
-                    None => gjk::Shape::Capsule(p.half, p.radius),
-                };
+                let shape = part_shape(p);
                 let rigid = RageMeet { iters: if self.age < delirium_data::kv!(134) { delirium_data::kv!(0 int) } else { 1 }, moving: self.bodies[i].v.vd(self.bodies[i].v) >= delirium_data::kv!(73) };
                 world_meet(world, o, shape, bound_half(p), tm, x, xw, self.seen.get(i), self.seen_w.get(i), self.seen_r.get(i), &mut self.held[i], true, Some(rigid));
             }
@@ -3424,10 +3421,7 @@ impl Ragdoll {
             };
             let held = &mut self.held[i];
             let touch = if self.contact_off >> i & 1 == 0 { delirium_data::kv!(7 int) } else { 0 };
-            let shape = match p.boxed {
-                Some(e) => gjk::Shape::Box(e - Vec3::splat(BOX_MARGIN()), BOX_MARGIN()),
-                None => gjk::Shape::Capsule(p.half, p.radius),
-            };
+            let shape = part_shape(p);
             if !first && !skip && !rage_meet {
                 world_meet(world, o, shape, bound_half(p), tm, x, xw, self.seen.get(i), self.seen_w.get(i), self.seen_r.get(i), held, true, None);
             }
