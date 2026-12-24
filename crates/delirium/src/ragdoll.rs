@@ -117,6 +117,7 @@ pub struct PartDef {
     pub name: String,
     pub bind: Quat,
     pub boxed: Option<Vec3>,
+    pub collision_hull: Option<&'static [Vec3]>,
     pub inertia: Vec3,
     pub size: f32,
     pub heft: f32,
@@ -183,7 +184,7 @@ impl Build {
                 None if w[delirium_data::kv!(106 int)] == "c" => Limit::Cone { swing: f(delirium_data::kv!(107 int)), twist: f(delirium_data::kv!(108 int)) },
                 None => Limit::Hinge { axis: v(delirium_data::kv!(107 int)), lo: f(delirium_data::kv!(110 int)), hi: f(delirium_data::kv!(338 int)), twist: f(delirium_data::kv!(86 int)) },
             };
-            parts.push(PartDef { size: 1.0, heft: 1.0, grown: 1.0, bone: parts.len(), parent: w[1].parse::<i32>().ok().filter(|&j| j >= 0).map(|j| j as usize), mass: f(2), radius: f(delirium_data::kv!(0 int)), half: f(delirium_data::kv!(1 int)),
+            parts.push(PartDef { collision_hull: None, size: 1.0, heft: 1.0, grown: 1.0, bone: parts.len(), parent: w[1].parse::<i32>().ok().filter(|&j| j >= 0).map(|j| j as usize), mass: f(2), radius: f(delirium_data::kv!(0 int)), half: f(delirium_data::kv!(1 int)),
                                  offset: Transform::from_translation(v(delirium_data::kv!(2 int))).with_rotation(q(delirium_data::kv!(23 int))), rest: q(delirium_data::kv!(55 int)), anchor_parent: v(delirium_data::kv!(54 int)), anchor: v(delirium_data::kv!(205 int)),
                                  limit, lower: w[delirium_data::kv!(482 int)] == "1", reach: w[delirium_data::kv!(283 int)] == "1", name: w[0].to_string(),
                                  bind: w.iter().position(|&t| t == "B").map_or(q(delirium_data::kv!(444 int)), |k| q(k + 1)), boxed: (w.get(delirium_data::kv!(392 int)) == Some(&"b")).then(|| v(delirium_data::kv!(428 int))),
@@ -363,7 +364,7 @@ impl Build {
             let limit = parent.map_or(Limit::Locked, |q| Limit::from_bone(bone.flags, bone.rot_min, bone.rot_max,
                 frames[q].rotation.inverse(), f.rotation.inverse(), bind[p.bone].rotation, heading));
             let (radius, half) = if p.kind == delirium_data::kv!(0 int) { (p.extent.iter().copied().fold(f32::MAX, f32::min), 0.0) } else { (p.radius, p.half) };
-            PartDef { size: 1.0, heft: 1.0, grown: 1.0, bone: p.bone, parent, mass: p.mass, radius, half,
+            PartDef { collision_hull: None, size: 1.0, heft: 1.0, grown: 1.0, bone: p.bone, parent, mass: p.mass, radius, half,
                       offset: Transform::from_matrix(bind[p.bone].to_matrix().inverse() * f.to_matrix()),
                       rest, anchor_parent, anchor: f.rotation.inverse() * (joint - f.translation), limit,
                       lower: i == pelvis || ["Thigh", "Calf", "Foot"].iter().any(|l| name.ends_with(l)),
@@ -2147,6 +2148,7 @@ fn box_meets_tri(c: Vec3, m: Mat3, e: Vec3, t: [Vec3; 3]) -> bool {
 fn LIGHTEST() -> f32 { delirium_data::kv!(68) }
 
 fn part_shape(p: &PartDef) -> gjk::Shape {
+    if let Some(vertices) = p.collision_hull { return gjk::Shape::Hull(vertices, 0.0); }
     match p.boxed {
         Some(e) => gjk::Shape::Box(e - Vec3::splat(BOX_MARGIN()), BOX_MARGIN()),
         None => gjk::Shape::Capsule(p.half, p.radius),
@@ -2154,6 +2156,7 @@ fn part_shape(p: &PartDef) -> gjk::Shape {
 }
 
 fn bound_half(p: &PartDef) -> Vec3 {
+    if let Some(vertices) = p.collision_hull { return vertices.iter().fold(Vec3::ZERO, |h, v| h.max(v.abs())); }
     p.boxed.unwrap_or(Vec3::new(p.radius, p.half + p.radius, p.radius))
 }
 
