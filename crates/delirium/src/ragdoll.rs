@@ -1758,7 +1758,7 @@ impl RageElem {
             RageElem::Tri(t) => t.into_iter().max_by(|a, b| a.dot(n).total_cmp(&b.dot(n))).unwrap() + n * WORLD_MARGIN(),
             RageElem::Part(s, q, x) => {
                 let m = match s {
-                    gjk::Shape::Box(_, m) | gjk::Shape::Capsule(_, m) | gjk::Shape::Tri(_, m) | gjk::Shape::Hull(_, m) | gjk::Shape::Curved(_, m) | gjk::Shape::Tapered(_, _, m) => m,
+                    gjk::Shape::Box(_, m) | gjk::Shape::Capsule(_, m) | gjk::Shape::Tri(_, m) | gjk::Shape::Hull(_, m) | gjk::Shape::MovingHull(_, m, _, _) | gjk::Shape::Curved(_, m) | gjk::Shape::Tapered(_, _, m) => m,
                 };
                 let l = s.support(Vec3::new(n.vd(q.x_axis), n.vd(q.y_axis), n.vd(q.z_axis)));
                 x + q * l + n * m
@@ -1989,7 +1989,7 @@ fn rage_perturb(rm: RageMeet, shape: &gjk::Shape, tm: Mat3, xw: Vec3, o: Vec3, (
     }
     let (n, dir) = (base.n, -base.n);
     let margin = match *shape {
-        gjk::Shape::Box(_, m) | gjk::Shape::Capsule(_, m) | gjk::Shape::Tri(_, m) | gjk::Shape::Hull(_, m) | gjk::Shape::Curved(_, m) | gjk::Shape::Tapered(_, _, m) => m,
+        gjk::Shape::Box(_, m) | gjk::Shape::Capsule(_, m) | gjk::Shape::Tri(_, m) | gjk::Shape::Hull(_, m) | gjk::Shape::MovingHull(_, m, _, _) | gjk::Shape::Curved(_, m) | gjk::Shape::Tapered(_, _, m) => m,
     };
     let nl = Vec3::new(n.vd(tm.x_axis), n.vd(tm.y_axis), n.vd(tm.z_axis));
     let c = base.local;
