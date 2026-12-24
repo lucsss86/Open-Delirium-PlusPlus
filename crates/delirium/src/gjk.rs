@@ -12,6 +12,7 @@ pub enum Shape {
     Capsule(f32, f32),
     Tri([Vec3; 3], f32),
     Hull(&'static [Vec3], f32),
+    MovingHull(&'static [Vec3], f32, Vec3, Quat),
     Curved(&'static crate::curved::Curved, f32),
     Tapered(f32, [f32; 2], f32),
 }
@@ -42,6 +43,7 @@ impl Shape {
                 if bd - d2 > 0.0 { best } else { v2 }
             }
             Shape::Hull(v, _) => v.iter().fold((Vec3::ZERO, f32::NEG_INFINITY), |b, &p| { let x = d.vd(p); if x > b.1 { (p, x) } else { b } }).0,
+            Shape::MovingHull(v, _, offset, rotation) => offset + rotation * Shape::Hull(v, 0.0).support(rotation.inverse() * d),
             Shape::Curved(c, _) => c.support(d),
             Shape::Tapered(half, [top, bottom], _) => {
                 let n = unit(d);
@@ -53,7 +55,7 @@ impl Shape {
     }
     fn margin(&self) -> f32 {
         match *self {
-            Shape::Box(_, m) | Shape::Capsule(_, m) | Shape::Tri(_, m) | Shape::Hull(_, m) | Shape::Curved(_, m) | Shape::Tapered(_, _, m) => m,
+            Shape::Box(_, m) | Shape::Capsule(_, m) | Shape::Tri(_, m) | Shape::Hull(_, m) | Shape::MovingHull(_, m, _, _) | Shape::Curved(_, m) | Shape::Tapered(_, _, m) => m,
         }
     }
 }
