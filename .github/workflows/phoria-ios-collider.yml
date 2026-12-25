@@ -38,3 +38,5 @@ jobs:
           name: phoria-collider-ios-device
           path: /tmp/ios-bridge/delirium_studio.xcframework
           if-no-files-found: error
+
+# Independent platform rebuild requested.
