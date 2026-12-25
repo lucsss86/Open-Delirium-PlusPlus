@@ -1,0 +1,52 @@
+name: Phoria Android and Linux collider bridges
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental-moving-colliders]
+    paths: ['.github/workflows/phoria-mobile-linux-bridges.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bridge:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: android-arm64, branch: v4-ARM64, compiler: aarch64-linux-android26-clang}
+          - {platform: android-arm32, branch: v4-ARM32, compiler: armv7a-linux-androideabi26-clang}
+          - {platform: linux, branch: v4-Linux, compiler: clang}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: lucsss86/PhoriaSandbox
+          ref: ${{ matrix.branch }}
+          lfs: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: experimental-sdk-${{ matrix.platform }}
+          run-id: 51776405324
+          github-token: ${{ github.token }}
+          path: /tmp/sdk
+      - name: Compile native bridge
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          COMPILER: ${{ matrix.compiler }}
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/bridge
+          cp /tmp/sdk/libdelirium_physics.so /tmp/bridge/libdelirium_room.so
+          if [[ "$PLATFORM" == android-* ]]; then
+            ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+            if [[ ! -d "$ndk" ]]; then ndk="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"; fi
+            COMPILER="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/$COMPILER"
+          fi
+          "$COMPILER" -fPIC -O2 -fno-stack-protector -fvisibility=hidden -shared -Wl,-rpath,'$ORIGIN' -Wl,--no-undefined -L/tmp/bridge -o /tmp/bridge/libdelirium_studio.so bridge/bridge.c -l:libdelirium_room.so -ldl -lm
+          readelf -Ws /tmp/bridge/libdelirium_room.so | grep -E 'nm_agent_set_collider_(hull|box|capsule|transform)'
+          readelf -Ws /tmp/bridge/libdelirium_studio.so | grep delirium_studio_init
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phoria-collider-${{ matrix.platform }}
+          path: /tmp/bridge/*.so
+          if-no-files-found: error
