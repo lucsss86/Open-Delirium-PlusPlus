@@ -64,3 +64,5 @@ jobs:
           name: experimental-sdk-${{ matrix.name }}
           path: target/${{ matrix.target }}/release/${{ matrix.file }}
           if-no-files-found: error
+
+# Rebuild platform SDKs with runtime box and capsule resizing APIs.
