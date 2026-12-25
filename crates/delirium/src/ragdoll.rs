@@ -2879,7 +2879,7 @@ impl Ragdoll {
             ProbePart {
                 m: [rotate(p.collision_rotation * Vec3::X), rotate(p.collision_rotation * Vec3::Y), rotate(p.collision_rotation * Vec3::Z), d + rotate(p.collision_offset)],
                 cen: Vec3::ZERO,
-                shape: p.boxed.map_or(ProbeShape::Capsule { len: 2.0 * p.half, radius: p.radius }, |e| ProbeShape::Box(2.0 * e)),
+                shape: if let Some(v) = p.collision_hull { ProbeShape::Hull(v) } else { p.boxed.map_or(ProbeShape::Capsule { len: 2.0 * p.half, radius: p.radius }, |e| ProbeShape::Box(2.0 * e)) },
             }
         }).collect();
         crate::ragstart::probe_parts(&inst, &parts, a, b).map(|h| (h.k, h.at, h.n))
