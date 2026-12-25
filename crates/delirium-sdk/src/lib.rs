@@ -1835,6 +1835,40 @@ pub unsafe extern "C" fn nm_agent_get_part_velocity(a: *const NmAgent, i: i32, v
     0
 }
 
+// Intern immutable geometry once; pose updates never allocate hull vertices.
+static COLLIDER_HULLS: std::sync::Mutex<Vec<&'static [Vec3]>> = std::sync::Mutex::new(Vec::new());
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_set_collider_hull(a: *mut NmAgent, i: i32, xyz: *const f32, count: i32) -> i32 {
+    let a = agent!(a);
+    let Some(k) = part(a, i) else { return fail(NM_E_ARG, "no such part") };
+    if xyz.is_null() || !(4..=4096).contains(&count) { return fail(NM_E_ARG, "invalid hull size"); }
+    let vertices: Vec<Vec3> = (0..count as usize).map(|j| unsafe { v3(xyz.add(j * 3)) } / a.u.len()).collect();
+    if vertices.iter().any(|v| !v.is_finite()) { return fail(NM_E_ARG, "invalid hull vertex"); }
+    let Ok(mut pool) = COLLIDER_HULLS.lock() else { return fail(NM_E_ARG, "hull pool unavailable"); };
+    let hull = if let Some(&h) = pool.iter().find(|h| **h == vertices.as_slice()) { h } else {
+        if pool.len() >= 1024 { return fail(NM_E_ARG, "hull pool capacity reached"); }
+        let h: &'static [Vec3] = Box::leak(vertices.into_boxed_slice());
+        pool.push(h);
+        h
+    };
+    a.build.parts[k].collision_hull = Some(hull);
+    a.agent.doll.invalidate_collider_contacts();
+    0
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_reset_collider(a: *mut NmAgent, i: i32) -> i32 {
+    let a = agent!(a);
+    let Some(k) = part(a, i) else { return fail(NM_E_ARG, "no such part") };
+    let p = &mut a.build.parts[k];
+    p.collision_hull = None;
+    p.collision_offset = Vec3::ZERO;
+    p.collision_rotation = Quat::IDENTITY;
+    a.agent.doll.invalidate_collider_contacts();
+    0
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_agent_set_collider_transform(a: *mut NmAgent, i: i32, pos: *const f32, rot: *const f32) -> i32 {
     let a = agent!(a);
@@ -1847,6 +1881,7 @@ pub unsafe extern "C" fn nm_agent_set_collider_transform(a: *mut NmAgent, i: i32
     }
     a.build.parts[k].collision_offset = p;
     a.build.parts[k].collision_rotation = q.normalize();
+    a.agent.doll.invalidate_collider_contacts();
     0
 }
 
