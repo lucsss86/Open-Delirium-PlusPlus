@@ -2915,6 +2915,14 @@ impl Ragdoll {
         self.wake();
     }
 
+    pub fn invalidate_collider_contacts(&mut self) {
+        for h in &mut self.held { h.clear(); }
+        self.held_pairs.clear();
+        self.held_keys.clear();
+        self.held_car.clear();
+        self.wake();
+    }
+
     pub(crate) fn wake(&mut self) {
         (self.mode, self.asleep) = (1, false);
     }
