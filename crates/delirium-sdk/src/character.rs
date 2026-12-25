@@ -156,6 +156,7 @@ impl Character {
         let tf = |f: &Frame| Transform::from_translation(Vec3::from_array(f.pos)).with_rotation(q(f.rot));
         let mut frames: Vec<Transform> = parts.iter().map(|p| tf(&p.frame)).collect();
         let parts = parts.iter().enumerate().map(|(i, p)| PartDef {
+            collision_hull: None, collision_offset: Vec3::ZERO, collision_rotation: Quat::IDENTITY,
             bone: i, parent: p.parent, mass: p.mass, radius: p.radius, half: p.half, offset: tf(&p.offset), rest: q(p.rest),
             anchor_parent: Vec3::from_array(p.anchor_parent), anchor: Vec3::from_array(p.anchor),
             limit: match p.limit {
