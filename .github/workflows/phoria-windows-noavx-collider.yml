@@ -25,6 +25,9 @@ jobs:
       - name: Build bridge
         run: |
           set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+          command -v lld-link
           cp /tmp/sdk/delirium_physics.dll bin/windows/
           cat > bridge/build_windows.py <<'PY'
           #!/usr/bin/env python3
