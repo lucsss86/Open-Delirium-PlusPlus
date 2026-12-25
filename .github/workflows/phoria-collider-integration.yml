@@ -1,0 +1,63 @@
+name: Phoria moving collider bridge integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental-moving-colliders]
+    paths: ['.github/workflows/phoria-collider-integration.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  bridge:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: linux, branch: v4-Linux, dest: bin/linux}
+          - {platform: android-arm64, branch: v4-ARM64, dest: bin}
+          - {platform: android-arm32, branch: v4-ARM32, dest: bin/arm32}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: lucsss86/PhoriaSandbox
+          ref: ${{ matrix.branch }}
+          lfs: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: experimental-sdk-${{ matrix.platform }}
+          run-id: 51694042305
+          github-token: ${{ github.token }}
+          path: /tmp/sdk
+      - name: Install SDK and rebuild bridge
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          DEST: ${{ matrix.dest }}
+        run: |
+          set -euxo pipefail
+          cp /tmp/sdk/libdelirium_physics.so "$DEST/libdelirium_room.so"
+          if [[ "$PLATFORM" == linux ]]; then
+            bash bridge/build_linux.sh
+          else
+            ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+            if [[ ! -d "$ndk" ]]; then ndk="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"; fi
+            tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            target=aarch64-linux-android26
+            if [[ "$PLATFORM" == android-arm32 ]]; then target=armv7a-linux-androideabi26; fi
+            "$tc/$target-clang" -fPIC -O2 -fvisibility=hidden -shared -Wl,-soname,libdelirium_studio.so -Wl,-rpath,'$ORIGIN' -L"$DEST" -o "$DEST/libdelirium_studio.so" bridge/bridge.c -l:libdelirium_room.so -ldl -lm
+          fi
+          python3 - "$DEST" <<'PY'
+          import subprocess,sys,pathlib
+          p=pathlib.Path(sys.argv[1])
+          def symbols(file,und):
+              return {s[-1].split('@')[0] for line in subprocess.check_output(['readelf','--dyn-syms','--wide',str(file)],text=True).splitlines() if len(s:=line.split())>=8 and s[-1].startswith('nm_') and (s[-2]=='UND')==und}
+          missing=symbols(p/'libdelirium_studio.so',True)-symbols(p/'libdelirium_room.so',False)
+          assert not missing, sorted(missing)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phoria-collider-${{ matrix.platform }}
+          path: |
+            ${{ matrix.dest }}/libdelirium_room.so
+            ${{ matrix.dest }}/libdelirium_studio.so
+          if-no-files-found: error
