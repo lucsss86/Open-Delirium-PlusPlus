@@ -332,7 +332,7 @@ impl Horse {
                 let pf = frames[q];
                 (f.rotation.inverse() * pf.rotation, pf.rotation.inverse() * (joint - pf.translation))
             });
-            parts.push(PartDef { size: 1.0, heft: 1.0, grown: 1.0, bone: k, parent, mass: cap.mass, radius: cap.radius,
+            parts.push(PartDef { collision_hull: None, collision_offset: Vec3::ZERO, collision_rotation: Quat::IDENTITY, size: 1.0, heft: 1.0, grown: 1.0, bone: k, parent, mass: cap.mass, radius: cap.radius,
                                  half: (cap.half - cap.radius).max(0.0), offset: Transform::IDENTITY, rest, anchor_parent,
                                  anchor: f.rotation.inverse() * (joint - f.translation), limit, lower: group(k) == 1, reach: false,
                                  name: PARTS[k].1.to_string(), bind: f.rotation, boxed: None, inertia: cap.inertia, length: 0.0 });
