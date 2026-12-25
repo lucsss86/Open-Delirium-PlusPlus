@@ -1869,6 +1869,35 @@ pub unsafe extern "C" fn nm_agent_reset_collider(a: *mut NmAgent, i: i32) -> i32
     0
 }
 
+// Collision-only dimensions: do not change the muscle rig, mass or joint anchors.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_set_collider_box(a: *mut NmAgent, i: i32, xyz: *const f32) -> i32 {
+    let a = agent!(a);
+    let Some(k) = part(a, i) else { return fail(NM_E_ARG, "no such part") };
+    if xyz.is_null() { return fail(NM_E_ARG, "null box dimensions"); }
+    let e = unsafe { v3(xyz) } / a.u.len() * 0.5;
+    if !e.is_finite() || e.min_element() <= 0.0 { return fail(NM_E_ARG, "invalid box dimensions"); }
+    let p = &mut a.build.parts[k];
+    p.collision_hull = None;
+    p.boxed = Some(e);
+    a.agent.doll.invalidate_collider_contacts();
+    0
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nm_agent_set_collider_capsule(a: *mut NmAgent, i: i32, radius: f32, length: f32) -> i32 {
+    let a = agent!(a);
+    let Some(k) = part(a, i) else { return fail(NM_E_ARG, "no such part") };
+    if !radius.is_finite() || !length.is_finite() || radius <= 0.0 || length < 0.0 { return fail(NM_E_ARG, "invalid capsule dimensions"); }
+    let p = &mut a.build.parts[k];
+    p.collision_hull = None;
+    p.boxed = None;
+    p.radius = radius / a.u.len();
+    p.half = length / a.u.len() * 0.5;
+    a.agent.doll.invalidate_collider_contacts();
+    0
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_agent_set_collider_transform(a: *mut NmAgent, i: i32, pos: *const f32, rot: *const f32) -> i32 {
     let a = agent!(a);
