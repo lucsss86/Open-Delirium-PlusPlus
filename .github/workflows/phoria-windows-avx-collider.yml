@@ -19,7 +19,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: experimental-sdk-windows-avx
-          run-id: 51694042305
+          run-id: 51776405324
           github-token: ${{ github.token }}
           path: /tmp/sdk
       - name: Build bridge
