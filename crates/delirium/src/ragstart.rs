@@ -24,6 +24,7 @@ pub struct ProbePart {
 pub enum ProbeShape {
     Capsule { len: f32, radius: f32 },
     Box(Vec3),
+    Hull(&'static [Vec3]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,6 +79,10 @@ fn primitive(p: &ProbePart, a: Vec3, b: Vec3) -> Option<ProbeHit> {
             };
             (t, id, crate::rigid::nrm(q))
         }
+        ProbeShape::Hull(vertices) => {
+            let (t, n) = seg_hull(s, d, vertices)?;
+            (t, 0, n)
+        }
         ProbeShape::Box(size) => {
             let (t, id) = seg_box(s, d, size * 0.5)?;
             let mut n = Vec3::ZERO;
@@ -92,6 +97,28 @@ fn primitive(p: &ProbePart, a: Vec3, b: Vec3) -> Option<ProbeHit> {
     let e = at - b;
     let depth = e.x.mul_add(e.x, e.z.mul_add(e.z, e.y * e.y)).sqrt();
     Some(ProbeHit { k: 0, at, n, t, depth, id })
+}
+
+// Conservative advancement against the same convex support geometry used by contacts.
+fn seg_hull(s: Vec3, d: Vec3, vertices: &'static [Vec3]) -> Option<(f32, Vec3)> {
+    use crate::gjk::{self, Shape};
+    if vertices.len() < 4 || d.length_squared() < 1e-16 { return None; }
+    let hull = Shape::Hull(vertices, 0.0);
+    let point = Shape::Box(Vec3::ZERO, 0.0);
+    let mut t = 0.0f32;
+    let mut normal = -d.normalize();
+    for _ in 0..64 {
+        let at = s + d * t;
+        let hit = gjk::closest(&point, Mat3::IDENTITY, at, &hull, Mat3::IDENTITY, Vec3::ZERO, normal, f32::INFINITY, None)?;
+        if hit.dist <= 1e-5 { return Some((t, normal)); }
+        let delta = hit.a - hit.b;
+        normal = delta.normalize_or_zero();
+        let speed = -normal.dot(d);
+        if speed <= 1e-9 { return None; }
+        t += hit.dist / speed;
+        if !t.is_finite() || t > 1.0 { return None; }
+    }
+    None
 }
 
 fn seg_capsule(s: Vec3, e: Vec3, len: f32, r: f32) -> Option<(f32, i32)> {
