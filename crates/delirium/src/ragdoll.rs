@@ -2874,10 +2874,13 @@ impl Ragdoll {
         use crate::ragstart::{ProbePart, ProbeShape};
         let r = self.inst();
         let inst = [r[0], r[1], r[2], self.bodies[self.order[0]].x + self.o];
-        let parts: Vec<ProbePart> = self.comp(&r).into_iter().zip(&build.parts).map(|((d, m), p)| ProbePart {
-            m: [m[0], m[1], m[2], d],
-            cen: Vec3::ZERO,
-            shape: p.boxed.map_or(ProbeShape::Capsule { len: 2.0 * p.half, radius: p.radius }, |e| ProbeShape::Box(2.0 * e)),
+        let parts: Vec<ProbePart> = self.comp(&r).into_iter().zip(&build.parts).map(|((d, m), p)| {
+            let rotate = |v: Vec3| m[0] * v.x + m[1] * v.y + m[2] * v.z;
+            ProbePart {
+                m: [rotate(p.collision_rotation * Vec3::X), rotate(p.collision_rotation * Vec3::Y), rotate(p.collision_rotation * Vec3::Z), d + rotate(p.collision_offset)],
+                cen: Vec3::ZERO,
+                shape: p.boxed.map_or(ProbeShape::Capsule { len: 2.0 * p.half, radius: p.radius }, |e| ProbeShape::Box(2.0 * e)),
+            }
         }).collect();
         crate::ragstart::probe_parts(&inst, &parts, a, b).map(|h| (h.k, h.at, h.n))
     }
