@@ -22,6 +22,9 @@ jobs:
           run-id: 51776405324
           github-token: ${{ github.token }}
           path: /tmp/sdk
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
       - name: Compile device bridge and package XCFramework
         run: |
           set -euxo pipefail
@@ -29,7 +32,7 @@ jobs:
           xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -O2 -fvisibility=hidden -c bridge/bridge.c -o /tmp/ios-bridge/bridge.o
           xcrun libtool -static -o /tmp/ios-bridge/libdelirium_studio.a /tmp/ios-bridge/bridge.o /tmp/sdk/libdelirium_physics.a
           xcodebuild -create-xcframework -library /tmp/ios-bridge/libdelirium_studio.a -output /tmp/ios-bridge/delirium_studio.xcframework
-          xcrun nm -g /tmp/ios-bridge/libdelirium_studio.a > /tmp/ios-bridge/symbols.txt
+          "$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-nm" -g /tmp/ios-bridge/libdelirium_studio.a > /tmp/ios-bridge/symbols.txt
           for s in nm_agent_set_collider_hull nm_agent_set_collider_transform nm_agent_reset_collider delirium_studio_init; do
             grep -E " [Tt] _${s}$" /tmp/ios-bridge/symbols.txt
           done
