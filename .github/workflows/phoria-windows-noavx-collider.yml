@@ -56,3 +56,5 @@ jobs:
             bin/windows/delirium_physics.dll
             bin/windows/delirium_studio.dll
           if-no-files-found: error
+
+# Independent platform rebuild requested.
