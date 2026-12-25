@@ -1,0 +1,29 @@
+name: Experimental moving collider Linux SDK
+on:
+  push:
+    branches: [experimental-moving-colliders]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compile SDK
+        run: cargo build --locked -p delirium-sdk --features hybrid --release
+      - name: Verify collider ABI
+        run: |
+          set -e
+          for s in nm_agent_set_collider_hull nm_agent_set_collider_transform nm_agent_reset_collider; do
+            nm -D --defined-only target/release/libdelirium_physics.so | grep " $s$"
+          done
+      - name: Native regression
+        run: cargo test --locked -p delirium-sdk --features hybrid --test hazard --test psanimate --test bodyturn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-linux-sdk
+          path: target/release/libdelirium_physics.so
+          if-no-files-found: error
