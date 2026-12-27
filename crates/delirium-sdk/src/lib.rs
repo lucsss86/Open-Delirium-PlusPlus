@@ -1096,6 +1096,7 @@ struct Xs {
     dived: bool,
     airborne: bool,
     hold: Option<f64>,
+    autonomous_hold: bool,
     dodge_at: f64,
     fall: Option<(f64, bool)>,
     look_after: Option<f64>,
@@ -1457,9 +1458,20 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             send(a, w, "bodyBalance", &[("start", b(true))]);
         }
     }
+    if a.more.xs.autonomous_hold && !autonomous_fall {
+        // Yield bookkeeping to the new task owner without issuing a foreign stop.
+        a.more.xs.hold=None;
+        a.more.xs.autonomous_hold=false;
+    }
     if a.more.xs.hold.is_some_and(|t| now >= t) {
-        a.more.xs.hold = None;
-        send(a, w, "grab", &[("start", b(false))]);
+        let gripping=a.agent.doll.grips.iter().any(|g|g.0==16||g.0==20);
+        if a.more.xs.autonomous_hold && gripping && !a.agent.balancing() {
+            a.more.xs.hold=Some(now+250.0);
+        } else {
+            a.more.xs.hold = None;
+            a.more.xs.autonomous_hold=false;
+            send(a, w, "grab", &[("start", b(false))]);
+        }
     }
     let xs = &a.more.xs;
     if a.dead || !(autonomous_fall || on(a, NM_XR_LEDGE) || on(a, NM_XR_DODGE) || on(a, NM_XR_WALL)) && xs.fall.is_none() && xs.look_after.is_none() && !xs.airborne {
@@ -1558,6 +1570,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             };
             if held {
                 a.more.xs.hold = Some(now + 2000.0);
+                a.more.xs.autonomous_hold=autonomous_fall && !on(a, NM_XR_WALL);
             }
         }
     }
