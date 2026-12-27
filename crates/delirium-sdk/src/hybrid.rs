@@ -308,7 +308,24 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         net.was_balancing=agent.balancing()&&!agent.fallen;
         return;
     }
-    let requested=net.layer_weights.state(net.status[0] as usize);
+    // Continuous neighbouring-state membership for non-exclusive lanes.
+    // Authored zero gates and recovery/ledge ownership remain authoritative.
+    let state=net.status[0] as usize;
+    let mut requested=net.layer_weights.state(state);
+    let neighbour=match state {0=>1,1=>if !feet {2}else{0},2=>1,3=>4,_=>3};
+    let mix=match state {
+        0=>((1.0-up.z)*2.0).clamp(0.0,0.45),
+        1=>if !feet {0.45}else{((up.z-0.65)*1.2).clamp(0.0,0.45)},
+        2=>if feet {0.45}else{0.0},
+        3=>(net.down/0.35).clamp(0.0,0.45),
+        _=>0.0,
+    };
+    let adjacent=net.layer_weights.state(neighbour);
+    for i in 0..LANES {
+        if requested[i]>0.0 && i!=RECOVERY && i!=LEDGE {
+            requested[i]+=(adjacent[i]-requested[i])*mix;
+        }
+    }
     let layers=layer_weights::transition(net.smoothed_layers.unwrap_or(requested),requested,dt);
     net.smoothed_layers=Some(layers);
     // Instant same-body catch: genuine native foot contact near walkable ground.
