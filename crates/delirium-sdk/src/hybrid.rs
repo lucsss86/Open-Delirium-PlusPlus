@@ -39,7 +39,7 @@ pub(crate) struct NativeNetwork {
     stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
-    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,windmill_owned:bool,program:program::Program,
+    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,smoothed_layers:Option<[f32;LANES]>,windmill_owned:bool,program:program::Program,
 }
 
 /// Status: state, support, left/right placement, shield upper/lower, hazard
@@ -233,7 +233,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     } else {
         net.program.step(&mut a.agent,&a.build,&w.0,state,net.enabled);
     }
-    let weight=net.layer_weights.state(state)[WINDMILL];
+    let weight=net.smoothed_layers.unwrap_or_else(||net.layer_weights.state(state))[WINDMILL];
     let spin=a.agent.doll.vel(0).1.length();
     let velocity=a.agent.doll.com().1;
     let risk=(spin/3.0).max((-velocity.z/3.0).max(0.0)).max(velocity.with_z(0.0).length()/4.0).clamp(0.0,1.0);
@@ -290,6 +290,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     net.status[0]=if supported{if net.stable>=0.2{0.0}else{1.0}}else if !feet&&!body{2.0}else if net.down>=0.35{4.0}else{3.0};
     net.status[1]=supported as u8 as f32;net.status[8]=(net.status[0]==4.0) as u8 as f32;
     if !net.enabled||lock{
+        net.smoothed_layers=None;
         if net.weak_owned{agent.release_network_brace();net.weak_owned=false;net.weak_missing=0.0;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
         // Do not issue stop messages or remove another owner's follows.
         net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
@@ -298,7 +299,9 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         net.was_balancing=agent.balancing()&&!agent.fallen;
         return;
     }
-    let layers=net.layer_weights.state(net.status[0] as usize);
+    let requested=net.layer_weights.state(net.status[0] as usize);
+    let layers=layer_weights::transition(net.smoothed_layers.unwrap_or(requested),requested,dt);
+    net.smoothed_layers=Some(layers);
     // Instant same-body catch: genuine native foot contact near walkable ground.
     // Distinguish a new landing/raised stance from a DBM failure on the same
     // support episode. Never repeatedly restart a balancer that chose to fall.
