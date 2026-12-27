@@ -1669,7 +1669,11 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
 }
 
 fn look_hit(a: &mut NmAgent, w: &NmWorld, at: Vec3) {
-    if a.more.xr & NM_XR_LOOK_HIT != 0 && !a.dead {
+    #[cfg(feature="hybrid")]
+    let auto_attention=hybrid::owns_network(a);
+    #[cfg(not(feature="hybrid"))]
+    let auto_attention=false;
+    if (auto_attention || a.more.xr & NM_XR_LOOK_HIT != 0) && !a.dead {
         send(a, w, "headLook", &[("start", Value::Bool(true)), ("pos", Value::Vec3(at)), ("alwaysLook", Value::Bool(true))]);
         a.more.xs.look_stop = Some(a.clock + 2000.0);
     }
