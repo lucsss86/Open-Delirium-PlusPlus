@@ -1497,6 +1497,11 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             a.more.xs.airborne = false;
             send(a, w, "bodyBalance", &[("start", b(true))]);
         }
+    } else if autonomous_fall && mv.z < -0.8 && land > 0.12 && land <= 0.4 && !a.agent.balancing() && !a.more.xs.curled && a.more.xs.hold.is_none() {
+        // Short, already unrecoverable support loss: use the original CatchFall
+        // rather than escalating to the long-fall dispatcher.
+        a.more.xs.airborne = true;
+        send(a, w, "catchFall", &[("start", b(true))]);
     } else if (autonomous_fall || on(a, NM_XR_LEDGE)) && mv.z < -0.8 && land > 0.4 && a.agent.balancing() {
         if mv.truncate().length() > 0.8 && land > 0.8 {
             send(a, w, "stopAllBehaviours", &[]);
