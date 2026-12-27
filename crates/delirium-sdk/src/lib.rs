@@ -1099,6 +1099,7 @@ struct Xs {
     autonomous_hold: bool,
     hold_pedal: bool,
     tumble_owned: bool,
+    impact_attention: Option<(Vec3,Vec3,f64,u8)>,
     tumble_contact_at: f64,
     tumble_motion_at: f64,
     dodge_at: f64,
@@ -1426,6 +1427,25 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     let autonomous_fall = false;
     let now = a.clock;
     let b = |v: bool| Value::Bool(v);
+    if let Some((impact,source,start,phase))=a.more.xs.impact_attention {
+        if a.dead || !autonomous_fall {
+            a.more.xs.impact_attention=None;
+        } else {
+            let elapsed=now-start;
+            let next=if elapsed<450.0{1}else if elapsed<1250.0{2}else if elapsed<1850.0{3}else{4};
+            if next!=phase {
+                if next==4 {
+                    a.more.xs.impact_attention=None;
+                    send(a,w,"headLook",&[("start",b(false))]);
+                } else {
+                    let target=if next==2{source}else{impact};
+                    send(a,w,"headLook",&[("start",b(true)),("pos",Value::Vec3(target)),("alwaysLook",b(true))]);
+                    a.more.xs.impact_attention=Some((impact,source,start,next));
+                    a.more.xs.look_stop=None;
+                }
+            }
+        }
+    }
     let fallen = a.agent.fallen;
     #[cfg(feature="hybrid")]
     let legacy_windmill = !hybrid::owns_network(a);
@@ -2065,6 +2085,11 @@ pub unsafe extern "C" fn nm_agent_apply_impulse(a: *mut NmAgent, i: i32, at: *co
     }
     a.agent.doll.impulse(k, at, imp);
     a.more.look = Some(at - imp.normalize_or_zero() * 2.0);
+    #[cfg(feature="hybrid")]
+    if hybrid::owns_network(a) && imp.length()>0.1 {
+        a.more.xs.impact_attention=Some((at,at-imp.normalize_or_zero()*2.0,a.clock,0));
+        a.more.look=None;
+    }
     partial_hit(a, imp.length());
     0
 }
@@ -2079,6 +2104,11 @@ pub unsafe extern "C" fn nm_agent_apply_push(a: *mut NmAgent, at: *const f32, im
     let (at, imp) = (unsafe { v3(at) } / u.len(), unsafe { v3(impulse) } / u.impulse());
     a.agent.doll.push(&a.build, at, imp);
     a.more.look = Some(at - imp.normalize_or_zero() * 2.0);
+    #[cfg(feature="hybrid")]
+    if hybrid::owns_network(a) && imp.length()>0.1 {
+        a.more.xs.impact_attention=Some((at,at-imp.normalize_or_zero()*2.0,a.clock,0));
+        a.more.look=None;
+    }
     partial_hit(a, imp.length());
     0
 }
