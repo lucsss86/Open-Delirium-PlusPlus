@@ -1625,7 +1625,15 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                 let left=!autonomous_fall||(available(16)&&(reachable(14,p1)||reachable(14,p2)));
                 let right_hand=!autonomous_fall||(available(20)&&(reachable(18,p1)||reachable(18,p2)));
                 if left||right_hand {
-                    send(a, w, "grab", &[("start", b(true)), ("linegrab", b(true)), ("useLeft", b(left)), ("useRight", b(right_hand)), ("pos1", v(p1)), ("pos2", v(p2))]);
+                    if autonomous_fall {
+                        // Native Grab already implements progressive muscle-driven pull-up.
+                        // Keep grips breakable and enable effort only on selected arms.
+                        send(a,w,"grab",&[("start",b(true)),("linegrab",b(true)),("justbrace",b(false)),
+                            ("useLeft",b(left)),("useRight",b(right_hand)),("pos1",v(p1)),("pos2",v(p2)),
+                            ("pullUpTime",Value::Float(1.2)),("pullUpStrengthLeft",Value::Float(if left{0.65}else{0.0})),
+                            ("pullUpStrengthRight",Value::Float(if right_hand{0.65}else{0.0})),
+                            ("grabHoldMaxTimer",Value::Float(8.0)),("dontLetGo",b(false))]);
+                    } else { send(a, w, "grab", &[("start", b(true)), ("linegrab", b(true)), ("useLeft", b(left)), ("useRight", b(right_hand)), ("pos1", v(p1)), ("pos2", v(p2))]); }
                 }
                 left||right_hand
             } else {
