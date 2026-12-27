@@ -1516,7 +1516,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     #[cfg(not(feature="hybrid"))]
     let ledge_allowed=true;
     let (go, chest) = (mv.with_z(0.0), f[CHEST].translation);
-    if on(a, NM_XR_WALL) && a.more.xs.hold.is_none() && a.more.xs.fall.is_none() && go.length() > 0.4 && chest.z - me.z > 0.2 {
+    if (on(a, NM_XR_WALL) || (autonomous_fall && ledge_allowed && mv.z < -0.8)) && a.more.xs.hold.is_none() && a.more.xs.fall.is_none() && go.length() > 0.4 && chest.z - me.z > 0.2 {
         let d = go.normalize();
         let reach = 0.35 + (0.3 * go.length()).min(0.7);
         let hit = [chest.z, me.z, me.z - 0.3].into_iter().find_map(|z| {
@@ -1530,6 +1530,8 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             let top = w.0.cast(top, -Vec3::Z, 1.5).filter(|x|x.1.z>0.65).map(|x|top.with_z(head-x.0));
             let v = Value::Vec3;
             let held = if w.0.cast(me.with_z(head), d, reach + 0.2).is_some() {
+                // Autonomous ledge search must not duplicate native wall bracing.
+                if !on(a, NM_XR_WALL) { return; }
                 let at = h.with_z(chest.z);
                 send(a, w, "grab", &[("start", b(true)), ("justbrace", b(true)), ("useLeft", b(true)), ("useRight", b(true)), ("pos1", v(at + right * 0.25)), ("pos2", v(at - right * 0.25)), ("normalR", v(n)), ("normalL", v(n))]);
                 true
