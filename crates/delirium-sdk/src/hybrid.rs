@@ -471,7 +471,9 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     } else {net.foot_gaze_weight=0.0;}
     // The optional actuator is the original WEAK brace controller, selected
     // only after this network's real hazard perception and ownership checks.
-    if net.weak_brace && !instant_wall {
+    // Airborne and tilted characters use independent protective arm placement,
+    // rather than the upright-only WEAK actuator swallowing their hazard.
+    if net.weak_brace && !instant_wall && !agent.fallen && up.z>0.58 && feet {
         let live=hazard.filter(|(_,p)|net.brace_enabled&&layers[BRACE_LEFT].max(layers[BRACE_RIGHT])>0.0&&p[11]>0.05&&p[13]==0.0&&p[10]<0.70);
         if let Some((id,p))=live.filter(|_|!agent.fallen&&up.z>0.58){
             if !net.weak_owned{
