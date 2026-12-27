@@ -1491,11 +1491,18 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             a.more.xs.look_stop = Some(now + 2500.0);
         }
     }
-    let land = w.0.cast(me, -Vec3::Z, 50.0).map_or(f32::MAX, |(t, _)| (t - 0.95) / (-mv.z).max(0.1));
+    let land = w.0.cast(me, -Vec3::Z, 50.0).map_or(f32::MAX, |(t, _)| {
+        if autonomous_fall {
+            let h=(t-0.95).max(0.0);
+            let down=(-mv.z).max(0.0);
+            // Stable quadratic root for time to contact under gravity.
+            2.0*h/(down+(down*down+19.62*h).sqrt()).max(0.001)
+        } else {(t-0.95)/(-mv.z).max(0.1)}
+    });
     if a.more.xs.airborne {
         if land < 0.12 || mv.z > 0.0 {
             a.more.xs.airborne = false;
-            send(a, w, "bodyBalance", &[("start", b(true))]);
+            if !autonomous_fall { send(a, w, "bodyBalance", &[("start", b(true))]); }
         }
     } else if autonomous_fall && mv.z < -0.8 && land > 0.12 && land <= 0.4 && !a.agent.balancing() && !a.more.xs.curled && a.more.xs.hold.is_none() {
         // Short, already unrecoverable support loss: use the original CatchFall
@@ -1504,7 +1511,8 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
         send(a, w, "catchFall", &[("start", b(true))]);
     } else if (autonomous_fall || on(a, NM_XR_LEDGE)) && mv.z < -0.8 && land > 0.4 && a.agent.balancing() {
         if mv.truncate().length() > 0.8 && land > 0.8 {
-            send(a, w, "stopAllBehaviours", &[]);
+            if !autonomous_fall { send(a, w, "stopAllBehaviours", &[]); }
+            if autonomous_fall { a.more.xs.airborne = true; }
             send(a, w, "smartFall", &[("start", b(true)), ("tumble", Value::Float(TUMBLE))]);
         } else {
             a.more.xs.airborne = true;
