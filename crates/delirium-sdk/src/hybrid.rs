@@ -291,7 +291,15 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     net.status[1]=supported as u8 as f32;net.status[8]=(net.status[0]==4.0) as u8 as f32;
     if !net.enabled||lock{
         net.smoothed_layers=None;
-        net.turn_saved=None;
+        // Restore borrowed configuration without restarting or stopping a foreign task.
+        if let Some((enabled,pos,index,p))=net.turn_saved.take(){
+            let cfg=&mut agent.msgs.body_balance;
+            if cfg.use_body_turn && cfg.turn2_target_prob==1.0 && cfg.turn_off_prob==0.0 {
+                cfg.use_body_turn=enabled;cfg.head_look_pos=pos;cfg.head_look_instance_index=index;
+                cfg.turn_off_prob=p[0];cfg.turn2_target_prob=p[1];cfg.turn2_vel_prob=p[2];
+                cfg.turn_away_prob=p[3];cfg.turn_left_prob=p[4];cfg.turn_right_prob=p[5];
+            }
+        }
         if net.weak_owned{agent.release_network_brace();net.weak_owned=false;net.weak_missing=0.0;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
         // Do not issue stop messages or remove another owner's follows.
         net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
