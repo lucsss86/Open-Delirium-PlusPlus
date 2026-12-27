@@ -1544,8 +1544,15 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                 send(a, w, "grab", &[("start", b(true)), ("justbrace", b(true)), ("useLeft", b(true)), ("useRight", b(true)), ("pos1", v(at + right * 0.25)), ("pos2", v(at - right * 0.25)), ("normalR", v(n)), ("normalL", v(n))]);
                 true
             } else if let Some(top)=top.filter(|top|ledge_allowed&&top.z>me.z-0.15&&[14usize,18].iter().any(|&k|top.distance(f[k].translation)<(f[k].translation.distance(f[k+1].translation)+f[k+1].translation.distance(f[k+2].translation))*1.12)){
-                send(a, w, "grab", &[("start", b(true)), ("linegrab", b(true)), ("useLeft", b(true)), ("useRight", b(true)), ("pos1", v(top + right * 0.3)), ("pos2", v(top - right * 0.3))]);
-                true
+                let p1=top+right*0.3;
+                let p2=top-right*0.3;
+                let reachable=|k:usize,p:Vec3| p.distance(f[k].translation)<(f[k].translation.distance(f[k+1].translation)+f[k+1].translation.distance(f[k+2].translation))*1.12;
+                let left=!autonomous_fall||reachable(14,p1)||reachable(14,p2);
+                let right_hand=!autonomous_fall||reachable(18,p1)||reachable(18,p2);
+                if left||right_hand {
+                    send(a, w, "grab", &[("start", b(true)), ("linegrab", b(true)), ("useLeft", b(left)), ("useRight", b(right_hand)), ("pos1", v(p1)), ("pos2", v(p2))]);
+                }
+                left||right_hand
             } else {
                 false
             };
