@@ -51,9 +51,27 @@ jobs:
           export "CARGO_TARGET_${KEY}_LINKER=$BIN/${{ matrix.clang }}"
           export "CC_${TARGET//-/_}=$BIN/${{ matrix.clang }}"
           export "AR_${TARGET//-/_}=$BIN/llvm-ar"
+          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
           cargo build --locked --release -p delirium-sdk --features hybrid --target "$TARGET"
       - uses: actions/upload-artifact@v4
         with:
           name: v4-${{ matrix.name }}
           path: target/${{ matrix.target }}/release/libdelirium_physics.so
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Compile device SDK (static)
+        run: cargo rustc --locked --release -p delirium-sdk --features hybrid --target aarch64-apple-ios --lib --crate-type staticlib
+      - name: Check device architecture
+        run: lipo -verify_arch arm64 target/aarch64-apple-ios/release/libdelirium_physics.a
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v4-ios-arm64
+          path: target/aarch64-apple-ios/release/libdelirium_physics.a
           if-no-files-found: error

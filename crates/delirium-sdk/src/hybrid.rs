@@ -241,7 +241,8 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     let risk=(spin/3.0).max((-velocity.z/3.0).max(0.0)).max(velocity.with_z(0.0).length()/4.0).clamp(0.0,1.0);
     // Autonomous network owns windmill scheduling; legacy XR flags remain for non-network hosts.
     let active=net.enabled&&!lock&&!a.dead&&!net.external_lock&&!net.program.contains("armsWindmillAdaptive")&&state==2&&risk>(if net.windmill_owned {0.12} else {0.20})&&weight>0.0
-        &&net.status[6]<0.25&&net.arm_weights.iter().all(|x|*x<0.12)&&!net.weak_owned;
+        &&net.status[6]<0.25&&net.arm_weights.iter().all(|x|*x<0.12)&&!net.weak_owned
+        &&a.agent.doll.grips.is_empty()&&!a.more.xs.autonomous_hold&&!a.more.xs.survival_tuck;
     if active {
         if !a.agent.arms_windmill_active(){
             let mut w=nm::ArmsWindmill::default();

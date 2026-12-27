@@ -911,7 +911,10 @@ impl Agent {
 
     pub fn stop_catch_fall(&mut self) {
         self.catch_fall = None;
+        self.nm_cf_msg = None;
     }
+
+    pub fn stop_high_fall(&mut self) { self.nm_hf_msg = Some(None); }
 
     pub fn catch_fall_full(&mut self, build: &Build, p: crate::nmcf::Params) {
         self.catch_fall(CatchFall { torso_stiffness: p.torso_stiffness, legs_stiffness: p.legs_stiffness, arms_stiffness: p.arms_stiffness,
@@ -1618,7 +1621,7 @@ impl Agent {
                 Some(None) => self.nm_bf.deactivate(),
                 None => {}
             }
-            self.nm_bf.tick(ch);
+            // Applied after competing fall/pedal actuators below.
         }
         let hl_was = self.nm_head.active;
         let msgs = (self.nm_cf_msg.is_some() || self.nm_cf.as_ref().is_some_and(|f| f.active), self.nm_ru_msg.is_some() || self.nm_ru.active);
@@ -1850,6 +1853,7 @@ impl Agent {
             if !waits(walk_actives!(self), W_AW()) {
                 self.nm_aw.tick(&mut c, dt);
             }
+            self.nm_bf.tick(c.ch);
             if !waits(walk_actives!(self), W_GR()) {
                 let dbm = self.balance.as_mut().and_then(|b| b.dbm.as_mut());
                 self.nm_gr.place(obstacles);

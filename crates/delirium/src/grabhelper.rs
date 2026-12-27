@@ -179,7 +179,7 @@ impl GrabHelper {
         let left = i.ped_row0.x.fma(d.x, i.ped_row0.y.fma(d.y, i.ped_row0.z * d.z)) > 0.0;
         self.instance = held.map(|e| (e.instance, self.instance.map_or(0, |x| x.1)));
         let (zero, a, b) = (Vec3::ZERO, point, normal);
-        (self.pos1, self.normal_l, self.pos2, self.normal_r) = if left { (a, b, zero, zero) } else { (zero, zero, a, a) };
+        (self.pos1, self.normal_l, self.pos2, self.normal_r) = if left { (a, b, zero, zero) } else { (zero, zero, a, b) };
         self.start()
     }
 }

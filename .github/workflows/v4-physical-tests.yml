@@ -2,7 +2,7 @@ name: V4 physical simulation
 on:
   push:
     branches: [v4-autonomous-network]
-    paths: ['.github/workflows/v4-physical-tests.yml']
+    paths: ['crates/delirium/**', 'crates/delirium-sdk/**', '.github/workflows/v4-physical-tests.yml']
   workflow_dispatch:
 permissions:
   contents: read

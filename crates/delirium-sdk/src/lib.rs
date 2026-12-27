@@ -1095,6 +1095,8 @@ struct Xs {
     near_at: Option<f64>,
     dived: bool,
     airborne: bool,
+    survival_catch: bool,
+    survival_tuck: bool,
     hold: Option<f64>,
     autonomous_hold: bool,
     hold_pedal: bool,
@@ -1515,7 +1517,8 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                     && (frames[0].translation-p).with_z(0.0).length()<0.78
             })
         } else {false};
-        let needs_pedal = holding && !supported;
+        let needs_pedal = holding && !supported && !a.more.xs.survival_tuck;
+        if holding && a.agent.high_falling() { a.agent.stop_high_fall(); a.more.xs.hold_pedal=false; }
         let velocity = if needs_pedal { a.agent.doll.com().1 } else { Vec3::ZERO };
         // Adapt native pulling effort to actual support and the number of held hands.
         // Parameter-only updates retain the existing grip and its progressive pull-up.
@@ -1544,8 +1547,8 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                 let clear=delta.length()<0.03 || w.0.cast(frames[hand].translation,delta.normalize_or_zero(),delta.length()).is_none_or(|(t,_)|t>=delta.length()-0.06);
                 clear && shoulder.distance(target)<reach*(0.92-0.18*fatigue)
             };
-            let use_left=left||can_join(14);
-            let use_right=right||can_join(18);
+            let use_left=left||can_join(14)||(a.more.xs.hold_edge.is_none()&&a.agent.msgs.grab.use_left);
+            let use_right=right||can_join(18)||(a.more.xs.hold_edge.is_none()&&a.agent.msgs.grab.use_right);
             nm::send_task_msgs(&mut a.agent,&a.build,&w.0,&[("grab",vec![
                 ("grabStrength",Value::Float(grip_strength)),
                 ("useLeft",Value::Bool(use_left)),("useRight",Value::Bool(use_right)),
@@ -1573,6 +1576,12 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                 // No foot constraints or upward impulses: traction is solver-owned.
                 params.push(("centreForwards",Value::Float(if wall{0.20}else{0.0})));
                 params.push(("centreUp",Value::Float(if wall{0.10}else{0.0})));
+                // Swing-driven cadence, with a small active search even at the apex.
+                let swing=velocity.with_z(0.0).length()+a.agent.doll.vel(0).1.length()*0.18;
+                params.retain(|(key,_)| !matches!(*key,"angularSpeed"|"adaptivePedal4Dragging"|"radius"|"pedalLeftLeg"|"pedalRightLeg"));
+                params.extend([("angularSpeed",Value::Float((1.4+swing*2.0).clamp(1.4,6.0))),
+                    ("adaptivePedal4Dragging",b(false)),("radius",Value::Float((0.10+swing*0.035).clamp(0.10,0.22))),
+                    ("pedalLeftLeg",b(true)),("pedalRightLeg",b(true))]);
             }
             nm::send_task_msgs(&mut a.agent,&a.build,&w.0,&[(name,params)]);
         }
@@ -1642,17 +1651,52 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             2.0*h/(down+(down*down+19.62*h).sqrt()).max(0.001)
         } else {(t-0.95)/(-mv.z).max(0.1)}
     });
+    if autonomous_fall {
+        let feet = [3usize,6].into_iter().any(|k| a.agent.doll.recovery_foot_contact(k,f[k].translation));
+        let contact=a.agent.doll.collided(&[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]);
+        let hanging=a.agent.doll.grips.iter().any(|g|g.0==16||g.0==20);
+        let flight=!feet && !contact && !hanging;
+        let dir=mv.normalize_or_zero();
+        let wall_time=if mv.length()>2.0 {
+            w.0.cast(f[CHEST].translation,dir,mv.length()*0.38+0.35)
+                .map_or(f32::MAX,|(t,_)| ((t-0.30).max(0.0))/mv.length())
+        }else{f32::MAX};
+        let severe=(!feet && land<0.43 && mv.z < -8.0) || (!feet && wall_time<0.27 && mv.length()>5.5);
+        if severe && !a.more.xs.survival_tuck {
+            a.more.xs.survival_tuck=true;
+            a.agent.stop_catch_fall();a.agent.stop_high_fall();
+            let mut pose=delirium::nmbf::Foetal::default();
+            if hanging { pose.mask="lb"; }
+            a.agent.body_foetal(Some(pose));
+        }else if a.more.xs.survival_tuck && (!severe || feet) {
+            a.more.xs.survival_tuck=false;a.agent.body_foetal(None);
+        }
+        if flight && (mv.z>0.35 || land>0.48) {
+            if a.agent.catching() {a.agent.stop_catch_fall();}
+            a.more.xs.survival_catch=false;
+            a.more.xs.airborne=false;
+        }
+        if hanging || severe {
+            a.more.xs.airborne=false;
+        } else if flight && mv.z < -0.8 && land<=0.40 && !a.more.xs.survival_catch && !a.more.xs.survival_tuck {
+            a.more.xs.survival_catch=true;
+            a.agent.stop_high_fall();
+            send(a,w,"catchFall",&[("start",b(true))]);
+        } else if contact && !a.more.xs.survival_catch { a.more.xs.airborne=false; }
+        if feet { a.more.xs.survival_catch=false; }
+    }
     if a.more.xs.airborne {
         if land < 0.12 || mv.z > 0.0 {
             a.more.xs.airborne = false;
             if !autonomous_fall { send(a, w, "bodyBalance", &[("start", b(true))]); }
         }
-    } else if autonomous_fall && mv.z < -0.8 && land > 0.12 && land <= 0.4 && !a.agent.balancing() && !a.more.xs.curled && a.more.xs.hold.is_none() {
+    } else if autonomous_fall && !a.more.xs.survival_catch && !a.more.xs.survival_tuck && mv.z < -0.8 && land > 0.12 && land <= 0.4 && !a.agent.balancing() && !a.more.xs.curled && a.more.xs.hold.is_none() {
         // Short, already unrecoverable support loss: use the original CatchFall
         // rather than escalating to the long-fall dispatcher.
         a.more.xs.airborne = true;
+        a.more.xs.survival_catch = true;
         send(a, w, "catchFall", &[("start", b(true))]);
-    } else if (autonomous_fall || on(a, NM_XR_LEDGE)) && mv.z < -0.8 && land > 0.4 && a.agent.balancing() {
+    } else if (autonomous_fall || on(a, NM_XR_LEDGE)) && !a.more.xs.survival_tuck && mv.z < -0.8 && land > 0.4 && a.agent.balancing() {
         if mv.truncate().length() > 0.8 && land > 0.8 {
             if !autonomous_fall { send(a, w, "stopAllBehaviours", &[]); }
             if autonomous_fall { a.more.xs.airborne = true; }
@@ -1705,7 +1749,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                         a.more.xs.hold_edge=Some((p1,p2));
                         // Native Grab already implements progressive muscle-driven pull-up.
                         // Keep grips breakable and enable effort only on selected arms.
-                        send(a,w,"grab",&[("start",b(true)),("linegrab",b(true)),("justbrace",b(false)),
+                        send(a,w,"grab",&[("start",b(true)),("linegrab",b(true)),("surfaceGrab",b(false)),("instanceIndex",Value::Int(-1)),("instancePartIndex",Value::Int(0)),("justbrace",b(false)),
                             ("useLeft",b(left)),("useRight",b(right_hand)),("pos1",v(p1)),("pos2",v(p2)),
                             ("pullUpTime",Value::Float(1.2)),("pullUpStrengthLeft",Value::Float(if left{0.12}else{0.0})),
                             ("pullUpStrengthRight",Value::Float(if right_hand{0.12}else{0.0})),
@@ -1722,6 +1766,48 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                 a.more.xs.grip_fatigue=[0.0;2];
                 a.more.xs.grip_fatigue_at=None;
             }
+        }
+    }
+    // Grasp compact dynamic geometry in reach (handles, rails and props).
+    // The native palm manifold must still establish the grip; a predicted
+    // target alone never applies force. Large flat moving walls remain brace-only.
+    if autonomous_fall && ledge_allowed && a.more.xs.hold.is_none() && !a.more.xs.survival_tuck
+        && !a.agent.balancing() && (mv.length()>0.55 || contact_cling) {
+        let mut best: Option<(f32,i32,[Option<(Vec3,Vec3)>;2])> = None;
+        for o in &w.1 {
+            if o.id<0 || o.centre.distance_squared(chest)>4.0 || o.half.min_element()>0.28 {continue;}
+            let mut points=[None;2];
+            let mut score=f32::MAX;
+            for (side,k) in [14usize,18].into_iter().enumerate() {
+                let hand=k+2;
+                if a.agent.doll.gone&(1<<hand)!=0 || a.agent.doll.part_constrained(hand){continue;}
+                let hp=f[hand].translation;
+                let shoulder=f[k].translation;
+                let reach=shoulder.distance(f[k+1].translation)+f[k+1].translation.distance(hp);
+                let seek=hp+(mv-o.vel)*0.10;
+                let point=delirium::hazard::nearest_on_box(o,seek);
+                if shoulder.distance(point)>reach*1.07 || hp.distance(point)>0.42 {continue;}
+                let delta=point-hp;
+                if delta.length()>0.03 && w.0.cast(hp,delta.normalize_or_zero(),delta.length()).is_some_and(|(t,_)|t<delta.length()-0.04){continue;}
+                let normal=(seek-point).normalize_or((shoulder-point).normalize_or(Vec3::Z));
+                let inv=o.rows().transpose();
+                points[side]=Some((inv*(point-o.at),inv*normal));
+                score=score.min(hp.distance(point));
+            }
+            if points.iter().any(Option::is_some) && best.as_ref().is_none_or(|x|score<x.0) {best=Some((score,o.id,points));}
+        }
+        if let Some((_,id,points))=best {
+            let mut args=vec![("start",b(true)),("linegrab",b(false)),("surfaceGrab",b(false)),
+                ("justbrace",b(false)),("instanceIndex",Value::Int(id)),("instancePartIndex",Value::Int(0)),
+                ("useLeft",b(points[0].is_some())),("useRight",b(points[1].is_some())),
+                ("dontLetGo",b(true)),("grabHoldMaxTimer",Value::Float(8.0)),
+                ("grabStrength",Value::Float(0.85))];
+            for (i,point) in points.into_iter().enumerate() {
+                if let Some((at,n))=point {args.push((["pos2","pos1"][i],Value::Vec3(at)));args.push((["normalL","normalR"][i],Value::Vec3(n)));}
+            }
+            send(a,w,"grab",&args);
+            a.more.xs.hold=Some(now+850.0);a.more.xs.autonomous_hold=true;
+            a.more.xs.hold_edge=None;a.more.xs.grip_fatigue=[0.0;2];a.more.xs.grip_fatigue_at=None;
         }
     }
     if let Some((land, braced)) = a.more.xs.fall {

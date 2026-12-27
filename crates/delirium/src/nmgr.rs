@@ -133,6 +133,10 @@ const ID: [Vec3; 4] = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO];
 
 impl Grab {
     pub fn place(&mut self, obstacles: &[Obstacle]) {
+        if self.p.instance >= 0 && Obstacle::find(obstacles, self.p.instance).is_none() {
+            self.grip = [None; 2];
+            return;
+        }
         let (at, m) = Obstacle::find(obstacles, self.p.instance).map_or((Vec3::ZERO, Mat3::IDENTITY), |o| match self.p.part {
             k @ 1.. => o.component(k as usize),
             _ => (o.at, o.turn.unwrap_or_else(|| Mat3::from_quat(o.rot))),
@@ -191,11 +195,7 @@ impl Grab {
             return;
         }
         (self.active, self.grip, self.look_ahead) = (true, [None; 2], true);
-        for (i, on) in [(0, self.p.use_left), (1, self.p.use_right)] {
-            if on && !self.p.justbrace {
-                self.contact_off |= 1 << limb(i).p[delirium_data::kv!(0 int)];
-            }
-        }
+        self.contact_off = 0;
         self.tick(c, head, st, dbm, 0.0);
     }
 
@@ -215,6 +215,14 @@ impl Grab {
     pub fn tick(&mut self, c: &mut Ctx, head: &mut HeadLook, st: &mut SpineTwist, dbm: Option<&mut Dbm>, dt: f32) {
         if !self.active {
             return;
+        }
+        self.contact_off = 0;
+        for i in 0..2 {
+            if self.grip[i].is_some_and(|g| g.broken) {
+                self.grip[i] = None;
+                self.held[i] = 0.0;
+                self.told[i] = false;
+            }
         }
         let p = self.p;
         let (mut left, mut right) = (p.use_left, p.use_right);
@@ -240,9 +248,6 @@ impl Grab {
             }
             let w = [0, 1].map(|i| (self.to_world(self.target[i]), self.dir_world(self.normal[i])));
             for (i, on) in [(0, left), (1, right)] {
-                if on && !p.justbrace {
-                    self.contact_off |= 1 << limb(i).p[delirium_data::kv!(0 int)];
-                }
                 if on {
                     self.arm(c, i, w[i], ["ul", "ur"][i], [-1.0, 1.0][i], dt);
                 }
@@ -337,6 +342,10 @@ impl Grab {
         } else {
             (self.grabbing, *left, *right) = (false, false, false);
         }
+        // Established grips must survive a swinging torso turning away from
+        // the approach cone. Breakage, explicit release and fatigue still apply.
+        if self.grip[0].is_some() && p.use_left { *left = true; self.grabbing = true; }
+        if self.grip[1].is_some() && p.use_right { *right = true; self.grabbing = true; }
         if p.dont_let_go && self.grip.iter().any(Option::is_some) {
             (self.grabbing, *right, *left) = (true, p.use_right, p.use_left);
         }
@@ -401,7 +410,7 @@ impl Grab {
             } else {
                 crate::nmshot::Shot::wrist(c, l, t, n, ik_side);
             }
-            let strength = if p.justbrace { 0.0 } else { delirium_data::kv!(85) };
+            let strength = 0.0;
             c.ch.set_relative(l.e[delirium_data::kv!(0 int)], 1, -1.0);
             self.pull(c, i, l, w, side, strength, !p.justbrace, dt);
             return;
@@ -442,32 +451,16 @@ impl Grab {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn pull(&mut self, c: &mut Ctx, i: usize, l: Limb, w: Vec3, side: f32, strength: f32, can_grip: bool, dt: f32) {
-        #[allow(non_snake_case)]
-        #[inline]
-        fn DIST() -> f32 { delirium_data::kv!(60) }
-        let hand = c.b.part(l.p[delirium_data::kv!(0 int)]);
-        let at = hand.m.d - hand.m.a * (side * delirium_data::kv!(119));
-        let g = w - at;
-        let d = g.y.mul_add(g.y, g.z.mul_add(g.z, g.x * g.x)).sqrt();
-        if d < delirium_data::kv!(5) * DIST() && self.grip[i].is_none() {
-            let k = ((delirium_data::kv!(5) * DIST() - d) / (2.0 * DIST())).clamp(0.0, 1.0) * strength;
-            let mut imp = (Vec3::ZERO - hand.v).mul_add(Vec3::splat(k * delirium_data::kv!(60)), (w - at) * (k * k));
-            if dt < 1.0 / delirium_data::kv!(104) {
-                imp *= dt * delirium_data::kv!(104);
-            }
-            c.out.impulse.push((l.p[delirium_data::kv!(0 int)], c.b.joint_pos(l.e[delirium_data::kv!(0 int)]), imp));
-        }
-        if can_grip && d < DIST() && self.grip[i].is_none() {
-            self.len[i] = d;
-            if self.grip[1 - i].is_none() {
-                self.older = i;
-            }
-            self.grip[i] = Some(Grip { broken: false, local: Vec3::ZERO, at: Some(at), to: w, len: d, on: crate::rigid::grip_local(self.frame, None, w) });
-        } else if let Some(g) = self.grip[i].as_mut() {
-            self.len[i] = (self.len[i] - dt * delirium_data::kv!(120)).max(0.0).min(d);
-            g.len = self.len[i];
-        }
+    fn pull(&mut self, c: &mut Ctx, i: usize, l: Limb, w: Vec3, _side: f32, _strength: f32, can_grip: bool, _dt: f32) {
+        // IK reaches the target. The collision solver, not a magnetic impulse,
+        // determines attachment. Anchor the existing palm contact in both frames.
+        if !can_grip || self.grip[i].is_some() { return; }
+        let part = l.p[delirium_data::kv!(0 int)];
+        let Some(at) = c.b.doll.grab_contact(part, self.p.instance, w, 0.18) else { return; };
+        if self.grip[1 - i].is_none() { self.older = i; }
+        self.len[i] = 0.0;
+        self.grip[i] = Some(Grip { broken: false, local: Vec3::ZERO, at: Some(at),
+            to: at, len: 0.0, on: crate::rigid::grip_local(self.frame, None, at) });
     }
 
     fn turn_hand(&self, c: &mut Ctx, l: Limb, n: Vec3, k: f32, dt: f32) {

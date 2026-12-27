@@ -2553,6 +2553,20 @@ impl Ragdoll {
         self.held_car.iter().any(|h|h.0==k&&h.1==id&&h.3.iter().any(|r|r.gap<=0.035))
     }
 
+    /// Return the actual palm manifold point on the requested surface.
+    /// Never latch onto a nearby but different object or a separated contact.
+    pub fn grab_contact(&self, k: usize, id: i32, target: Vec3, reach: f32) -> Option<Vec3> {
+        if k >= self.held.len() || self.gone & (1u32 << k) != 0 { return None; }
+        let valid = |r: &&Held| !r.off && r.gap <= 0.025 && r.world.distance_squared(target) <= reach * reach;
+        let closest = |a: &&Held, b: &&Held| a.world.distance_squared(target).total_cmp(&b.world.distance_squared(target));
+        if id < 0 {
+            self.held[k].iter().filter(valid).min_by(closest).map(|r| r.world)
+        } else {
+            self.held_car.iter().filter(|h| h.0 == k && h.1 == id)
+                .flat_map(|h| h.3.iter()).filter(valid).min_by(closest).map(|r| r.world)
+        }
+    }
+
     pub fn recovery_foot_contact(&self, k: usize, position: Vec3) -> bool {
         if k>=self.held.len() || self.gone&(1u32<<k)!=0{return false}
         let support=|r:&Held|r.n.z>0.40 && r.gap<=0.035 && position.distance_squared(r.world)<0.16;
