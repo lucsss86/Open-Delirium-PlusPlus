@@ -226,7 +226,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     // physics, not a random fall trigger. Never take the arms from a protection,
     // grab, shot, high-fall or foreign behavior; never wave in settled idle.
     let state=net.status[0] as usize;
-    net.status[10]=(a.grab.is_some()||!a.more.leash.is_empty()) as u8 as f32;
+    net.status[10]=lock as u8 as f32;
     // Authored programs must yield to the same native ownership rules as protection.
     if lock || a.grab.is_some() || !a.more.leash.is_empty() {
         net.program.yield_ownership();
