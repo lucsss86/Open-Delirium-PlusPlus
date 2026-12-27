@@ -561,6 +561,35 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             }
         }
     }
+    // Allocate brace effort independently: prefer the nearer available arm
+    // for lateral low-energy threats, preserve bilateral emergency protection.
+    if let Some((id,p))=hazard {
+        let point=Vec3::from_slice(&p[0..3]);
+        let normal=Vec3::from_slice(&p[3..6]).normalize_or(-forward);
+        let closing=((Vec3::from_slice(&p[6..9])-velocity).dot(normal)).max(0.0);
+        let severity=p[11].clamp(0.0,1.0).max((closing/4.0).clamp(0.0,1.0));
+        let mut score=[0.0f32;2];
+        for side in 0..2 {
+            let (shoulder,elbow,hand)=if side==0{(14,15,16)}else{(18,19,20)};
+            if agent.doll.gone&(1<<hand)!=0 || agent.doll.part_constrained(hand) || agent.doll.grips.iter().any(|g|g.0==hand) {
+                targets[side]=None;net.arm_targets[side]=None;net.arm_weights[side]=0.0;continue;
+            }
+            if let Some(t)=targets[side].filter(|t|t.brace||t.wall) {
+                let length=frames[shoulder].translation.distance(frames[elbow].translation)+frames[elbow].translation.distance(frames[hand].translation);
+                let reach=(1.0-frames[shoulder].translation.distance(t.position)/(length.max(0.01)*1.4)).clamp(0.0,1.0);
+                let near=(1.0-frames[shoulder].translation.distance(point)/1.5).clamp(0.0,1.0);
+                score[side]=(0.2+0.5*reach+0.3*near)*layers[BRACE_LEFT+side];
+                if agent.doll.hazard_contact(hand,id){score[side]+=0.5;}
+            }
+        }
+        if score[0]>0.0&&score[1]>0.0 {
+            let preferred=if score[0]>=score[1]{0}else{1};
+            let other=1-preferred;
+            let contrast=((score[preferred]-score[other])/score[preferred].max(0.01)).clamp(0.0,1.0);
+            let secondary=1.0-contrast*(1.0-severity)*0.9;
+            if let Some(t)=targets[other].as_mut(){t.importance*=secondary;}
+        }
+    }
     // One bounded outward contact impulse. Only push when a palm has reached
     // the same wall plane and the solver reports real contact.
     if instant_wall && net.wall_cooldown<=0.0 {
@@ -593,7 +622,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         if let Some(t)=targets[side]{net.arm_targets[side]=Some(t);}
         let rate=if demand>0.50&&desired<net.arm_weights[side]{18.0}else if desired>net.arm_weights[side]{13.0}else{5.0};
         if instant_wall && targets[side].is_some() {
-            net.arm_weights[side]=desired.max(0.88*authored);
+            net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt).exp());
         } else {
             net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt).exp());
         }
