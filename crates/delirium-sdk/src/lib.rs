@@ -1098,7 +1098,7 @@ struct Xs {
     hold: Option<f64>,
     autonomous_hold: bool,
     hold_pedal: bool,
-    grip_fatigue: f32,
+    grip_fatigue: [f32;2],
     hold_edge: Option<(Vec3,Vec3)>,
     grip_fatigue_at: Option<f64>,
     tumble_owned: bool,
@@ -1523,9 +1523,12 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             let right=a.agent.doll.grips.iter().any(|g|g.0==20);
             let dt=a.more.xs.grip_fatigue_at.replace(now).map_or(0.0,|t|((now-t)*0.001).clamp(0.0,0.1) as f32);
             let load=if supported {0.025} else if left&&right {0.09} else {0.22};
-            a.more.xs.grip_fatigue=(a.more.xs.grip_fatigue+dt*load).min(1.0);
-            let fatigue=a.more.xs.grip_fatigue;
-            let effort=(if supported {0.42} else if left&&right {0.28} else {0.12})*(1.0-0.75*fatigue);
+            for (side,held) in [left,right].into_iter().enumerate() {
+                let f=&mut a.more.xs.grip_fatigue[side];
+                *f=(*f+dt*if held {load}else{-0.08}).clamp(0.0,1.0);
+            }
+            let fatigue=a.more.xs.grip_fatigue[0].max(a.more.xs.grip_fatigue[1]);
+            let effort=if supported {0.42} else if left&&right {0.28} else {0.12};
             let grip_strength=0.85*(1.0-0.92*fatigue);
             let frames:Vec<_>=a.agent.doll.frames().collect();
             let can_join=|k:usize| {
@@ -1545,8 +1548,8 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             nm::send_task_msgs(&mut a.agent,&a.build,&w.0,&[("grab",vec![
                 ("grabStrength",Value::Float(grip_strength)),
                 ("useLeft",Value::Bool(use_left)),("useRight",Value::Bool(use_right)),
-                ("pullUpStrengthLeft",Value::Float(if left{effort}else{0.0})),
-                ("pullUpStrengthRight",Value::Float(if right{effort}else{0.0}))])]);
+                ("pullUpStrengthLeft",Value::Float(if left{effort*(1.0-0.75*a.more.xs.grip_fatigue[0])}else{0.0})),
+                ("pullUpStrengthRight",Value::Float(if right{effort*(1.0-0.75*a.more.xs.grip_fatigue[1])}else{0.0}))])]);
         }
         if !holding {a.more.xs.grip_fatigue_at=None;}
         let msg=with_tp(|tp| delirium::meleetask::grab_pedal(tp,"*",&mut a.more.xs.hold_pedal,holding&&!supported,vel));
@@ -1705,7 +1708,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             if held {
                 a.more.xs.hold = Some(now + 2000.0);
                 a.more.xs.autonomous_hold=autonomous_fall && !on(a, NM_XR_WALL);
-                a.more.xs.grip_fatigue=0.0;
+                a.more.xs.grip_fatigue=[0.0;2];
                 a.more.xs.grip_fatigue_at=None;
             }
         }
