@@ -134,7 +134,9 @@ pub unsafe extern "C" fn nm_agent_network_hazard(a:*mut NmAgent,id:i32,packet:*c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nm_agent_hazard_awareness(a:*mut NmAgent,on:i32,object_bracing:i32)->i32{
     if on!=0{let code=unsafe{nm_agent_network_enable(a,1)};if code!=0{return code}}
-    let a=agent!(a);release_weak(a);a.more.network.auto_hazard=on!=0;
+    let a=agent!(a);
+    if a.more.network.auto_hazard==(on!=0) && a.more.network.brace_enabled==(object_bracing!=0) && a.more.network.weak_brace==(object_bracing==2){return 0}
+    release_weak(a);a.more.network.auto_hazard=on!=0;
     a.more.network.brace_enabled=object_bracing!=0;a.more.network.weak_brace=object_bracing==2;a.more.network.brace_doing=[false;2];
     a.more.network.hazard_status=[0.0;8];a.more.network.sensor=NativeSensors::default();a.more.network.gaze_track=None;a.agent.set_protection_head(None);a.agent.set_protection_targets([None;2]);0
 }
@@ -821,10 +823,13 @@ fn sense_hazard(agent:&Agent,world:&Collision,obstacles:&[Obstacle],frames:&[Tra
     sensor.chest_velocity=Some(velocity);
     let mut accelerations=std::collections::HashMap::new();
     for o in obstacles{let acc=sensor.object_velocity.get(&o.id).map_or(Vec3::ZERO,|v|(o.vel-*v)/dt.max(1e-6));accelerations.insert(o.id,acc);}
-    sensor.object_velocity=obstacles.iter().map(|o|(o.id,o.vel)).collect();
+    sensor.object_velocity.clear();
+    sensor.object_velocity.extend(obstacles.iter().map(|o|(o.id,o.vel)));
     let settings=hz::Settings::default();
     let support=supported.then_some((frames[3].translation+frames[6].translation)*0.5);
     let mut best:Option<hz::Impact>=None;let mut impacts=Vec::new();
+    let speed=velocity.length();
+    let triangles:Vec<_>=if speed>1e-6{let end=chest+velocity*settings.prediction_time;world.tris_near(chest.min(end)-Vec3::splat(2.0),chest.max(end)+Vec3::splat(2.0)).iter().map(|t|t.0).collect()}else{Vec::new()};
     for radius in [settings.probe_radius*0.5,settings.probe_radius]{
         for o in obstacles{
             if o.vel.length()<0.30&&o.half.length()<0.40&&o.inv_mass>0.15{continue}
@@ -834,11 +839,7 @@ fn sense_hazard(agent:&Agent,world:&Collision,obstacles:&[Obstacle],frames:&[Tra
                 if h.urgency>0.0&&best.is_none_or(|b|h.score>=b.score){best=Some(h)}
             }
         }
-        let speed=velocity.length();
         if speed>1e-6{
-            let end=chest+velocity*settings.prediction_time;
-            let tris=world.tris_near(chest.min(end)-Vec3::splat(2.0),chest.max(end)+Vec3::splat(2.0));
-            let triangles:Vec<_>=tris.iter().map(|t|t.0).collect();
             if let Some((distance,normal))=delirium::collision::sphere_sweep(&triangles,chest,velocity/speed,radius,speed*settings.prediction_time){
                 let time=distance/speed;
                 let h=hz::rank(hz::Impact{id:i32::MIN,position:chest+velocity*time-normal*radius,normal,velocity:Vec3::ZERO,
