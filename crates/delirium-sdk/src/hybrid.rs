@@ -517,7 +517,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         if net.foot_gaze_weight>0.015 {
             let origin=pelvis+direction*(0.45+horizontal.length().min(3.0)*0.25);
             let target=world.cast(origin,-Vec3::Z,8.0).map_or(origin-Vec3::Z*1.2,|(t,_)|origin-Vec3::Z*t);
-            agent.set_protection_head(Some(nm::ProtectionHead{gaze:target,velocity:Vec3::ZERO,
+            attention=Some(nm::ProtectionHead{gaze:target,velocity:Vec3::ZERO,
                 shift:Vec3::ZERO,look_weight:net.foot_gaze_weight*layers[ATTENTION],avoid_weight:0.0});
         }
     } else {net.foot_gaze_weight*=(-10.0*dt.max(0.0)).exp();}
