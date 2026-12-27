@@ -102,7 +102,7 @@ pub(crate) fn autonomous_fall_allowed(a:&NmAgent)->bool {
         &&a.mode!=NM_MODE_FOLLOW&&a.shot.is_none()&&a.blast.is_none()&&a.fire.is_none()
         &&a.tackle.is_none()&&a.fall.is_none()&&a.shock<=0.0&&a.more.pose.is_none()
         &&a.more.script.is_none()&&a.more.sit.is_none()&&a.more.learned.is_none()
-        &&a.more.walk.is_none()&&a.more.jump.is_none()&&a.grab.is_none()&&a.more.leash.is_empty()
+        &&a.more.walk.is_none()&&a.more.jump.is_none()&&(a.more.xs.autonomous_hold||(a.grab.is_none()&&a.more.leash.is_empty()))
 }
 
 pub(crate) fn ledge_allowed(a:&NmAgent)->bool{!owns_network(a)||a.more.network.layer_weights.state(a.more.network.status[0] as usize)[LEDGE]>0.0}
