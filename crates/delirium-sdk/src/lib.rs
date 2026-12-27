@@ -1098,6 +1098,8 @@ struct Xs {
     hold: Option<f64>,
     autonomous_hold: bool,
     hold_pedal: bool,
+    grip_fatigue: f32,
+    grip_fatigue_at: Option<f64>,
     tumble_owned: bool,
     impact_attention: Option<(Vec3,Vec3,f64,u8)>,
     tumble_contact_at: f64,
@@ -1518,11 +1520,18 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
         if holding {
             let left=a.agent.doll.grips.iter().any(|g|g.0==16);
             let right=a.agent.doll.grips.iter().any(|g|g.0==20);
-            let effort=if supported {0.35} else if left&&right {0.65} else {0.8};
+            let dt=a.more.xs.grip_fatigue_at.replace(now).map_or(0.0,|t|((now-t)*0.001).clamp(0.0,0.1) as f32);
+            let load=if supported {0.025} else if left&&right {0.09} else {0.22};
+            a.more.xs.grip_fatigue=(a.more.xs.grip_fatigue+dt*load).min(1.0);
+            let fatigue=a.more.xs.grip_fatigue;
+            let effort=(if supported {0.42} else if left&&right {0.28} else {0.12})*(1.0-0.75*fatigue);
+            let grip_strength=0.85*(1.0-0.92*fatigue);
             nm::send_task_msgs(&mut a.agent,&a.build,&w.0,&[("grab",vec![
+                ("grabStrength",Value::Float(grip_strength)),
                 ("pullUpStrengthLeft",Value::Float(if left{effort}else{0.0})),
                 ("pullUpStrengthRight",Value::Float(if right{effort}else{0.0}))])]);
         }
+        if !holding {a.more.xs.grip_fatigue_at=None;}
         let msg=with_tp(|tp| delirium::meleetask::grab_pedal(tp,"*",&mut a.more.xs.hold_pedal,holding&&!supported,vel));
         if let Some((name,mut params))=msg {
             if holding&&!supported {
@@ -1666,8 +1675,8 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                         // Keep grips breakable and enable effort only on selected arms.
                         send(a,w,"grab",&[("start",b(true)),("linegrab",b(true)),("justbrace",b(false)),
                             ("useLeft",b(left)),("useRight",b(right_hand)),("pos1",v(p1)),("pos2",v(p2)),
-                            ("pullUpTime",Value::Float(1.2)),("pullUpStrengthLeft",Value::Float(if left{0.65}else{0.0})),
-                            ("pullUpStrengthRight",Value::Float(if right_hand{0.65}else{0.0})),
+                            ("pullUpTime",Value::Float(1.2)),("pullUpStrengthLeft",Value::Float(if left{0.12}else{0.0})),
+                            ("pullUpStrengthRight",Value::Float(if right_hand{0.12}else{0.0})),
                             ("grabHoldMaxTimer",Value::Float(8.0)),("dontLetGo",b(false))]);
                     } else { send(a, w, "grab", &[("start", b(true)), ("linegrab", b(true)), ("useLeft", b(left)), ("useRight", b(right_hand)), ("pos1", v(p1)), ("pos2", v(p2))]); }
                 }
@@ -1678,6 +1687,8 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             if held {
                 a.more.xs.hold = Some(now + 2000.0);
                 a.more.xs.autonomous_hold=autonomous_fall && !on(a, NM_XR_WALL);
+                a.more.xs.grip_fatigue=0.0;
+                a.more.xs.grip_fatigue_at=None;
             }
         }
     }
