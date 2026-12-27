@@ -1513,6 +1513,16 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                     && (frames[0].translation-p).with_z(0.0).length()<0.78
             })
         } else {false};
+        // Adapt native pulling effort to actual support and the number of held hands.
+        // Parameter-only updates retain the existing grip and its progressive pull-up.
+        if holding {
+            let left=a.agent.doll.grips.iter().any(|g|g.0==16);
+            let right=a.agent.doll.grips.iter().any(|g|g.0==20);
+            let effort=if supported {0.35} else if left&&right {0.65} else {0.8};
+            nm::send_task_msgs(&mut a.agent,&a.build,&w.0,&[("grab",vec![
+                ("pullUpStrengthLeft",Value::Float(if left{effort}else{0.0})),
+                ("pullUpStrengthRight",Value::Float(if right{effort}else{0.0}))])]);
+        }
         let msg=with_tp(|tp| delirium::meleetask::grab_pedal(tp,"*",&mut a.more.xs.hold_pedal,holding&&!supported,vel));
         if let Some((name,mut params))=msg {
             if holding&&!supported {
