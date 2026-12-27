@@ -35,7 +35,7 @@ impl Agent {
                 controller.activate(&mut look,&body);controller.tick(&mut look,&body);
                 // Preserve balancing's spine; hazard importance blends over voluntary
                 // gaze only while a native sensed threat is active.
-                let gaze_weight=t.look_weight;
+                let gaze_weight=t.look_weight.clamp(0.0,1.0);
                 for i in neck {for axis in 0..3{ch.eff[i].desired[axis]+=(look.eff[i].desired[axis]-ch.eff[i].desired[axis])*gaze_weight;}}
                 if t.avoid_weight>0.0 && t.shift.length_squared()>1e-8 {
                     let base=frames[10].translation;let from=(frames[12].translation-base).normalize_or(Vec3::Z);
@@ -111,7 +111,8 @@ impl Agent {
             }
         }
         for (side,target) in self.protection_targets.into_iter().enumerate(){
-            let Some(t)=target.filter(|t|t.importance>0.0) else{continue};
+            let Some(mut t)=target.filter(|t|t.importance.is_finite()&&t.importance>0.0) else{continue};
+            t.importance=t.importance.clamp(0.0,1.0);
             let l=crate::nmshot::limb(side);
             if l.p.iter().any(|&p|self.doll.gone&(1<<p)!=0||self.doll.part_constrained(p)){continue}
             let old:Vec<_>=l.e.iter().map(|&j|ch.eff[j].desired).collect();
@@ -139,7 +140,8 @@ impl Agent {
                     ch.eff[j].strength+=(strength-ch.eff[j].strength)*t.importance;
                     ch.eff[j].damping+=(2.0*t.stiffness*t.damping_ratio-ch.eff[j].damping)*t.importance;
                 }
-                ch.eff[j].oppose_gravity=t.importance;
+                // Blend gravity compensation as well as pose and muscle strength.
+                ch.eff[j].oppose_gravity+=(1.0-ch.eff[j].oppose_gravity)*t.importance.clamp(0.0,1.0);
             }
         }
     }
