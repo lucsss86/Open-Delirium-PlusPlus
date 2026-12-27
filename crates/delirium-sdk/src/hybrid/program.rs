@@ -4,6 +4,10 @@ struct Node { name:&'static str, params:Vec<(&'static str,Value)> }
 #[derive(Default)]
 pub(super) struct Program { rows:Vec<Vec<Node>>, live:Vec<Node> }
 impl Program {
+    // A foreign task may have already replaced our messages. Forget the old
+    // ownership rather than issuing stop messages into the new task.
+    pub(super) fn yield_ownership(&mut self) { self.live.clear(); }
+
     pub(super) fn contains(&self,name:&str)->bool { self.rows.iter().flatten().any(|n|n.name==name) }
     pub(super) fn step(&mut self,a:&mut Agent,b:&Build,w:&Collision,state:usize,enabled:bool) {
         let mut next=if enabled { self.rows.get(state).cloned().unwrap_or_default() } else { Vec::new() };
