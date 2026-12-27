@@ -1597,7 +1597,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     #[cfg(not(feature="hybrid"))]
     let ledge_allowed=true;
     let (go, chest) = (mv.with_z(0.0), f[CHEST].translation);
-    if (on(a, NM_XR_WALL) || (autonomous_fall && ledge_allowed && mv.z < -0.8)) && a.more.xs.hold.is_none() && a.more.xs.fall.is_none() && go.length() > 0.4 && chest.z - me.z > 0.2 {
+    if (on(a, NM_XR_WALL) || (autonomous_fall && ledge_allowed && (mv.z < -0.8 || (!a.agent.balancing() && go.length()>1.2)))) && a.more.xs.hold.is_none() && a.more.xs.fall.is_none() && go.length() > 0.4 && chest.z - me.z > 0.2 {
         let d = go.normalize();
         let reach = 0.35 + (0.3 * go.length()).min(0.7);
         let hit = [chest.z, me.z, me.z - 0.3].into_iter().find_map(|z| {
