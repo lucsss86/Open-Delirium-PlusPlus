@@ -1,0 +1,12 @@
+name: V4 SDK validation
+on:
+  push:
+    branches: [v4-autonomous-network]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p delirium-sdk --features hybrid --lib
+      - run: cargo build --release -p delirium-sdk --features hybrid
