@@ -227,7 +227,12 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     // grab, shot, high-fall or foreign behavior; never wave in settled idle.
     let state=net.status[0] as usize;
     net.status[10]=(a.grab.is_some()||!a.more.leash.is_empty()) as u8 as f32;
-    net.program.step(&mut a.agent,&a.build,&w.0,state,net.enabled&&!a.dead&&!net.external_lock);
+    // Authored programs must yield to the same native ownership rules as protection.
+    if lock || a.grab.is_some() || !a.more.leash.is_empty() {
+        net.program.yield_ownership();
+    } else {
+        net.program.step(&mut a.agent,&a.build,&w.0,state,net.enabled);
+    }
     let weight=net.layer_weights.state(state)[WINDMILL];
     let spin=a.agent.doll.vel(0).1.length();
     let velocity=a.agent.doll.com().1;
