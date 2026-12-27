@@ -14,7 +14,7 @@ impl Program {
         // Authored networks cannot override the airborne-only windmill gate.
         next.retain(|n| n.name != "armsWindmillAdaptive" || state == 2);
         for n in &self.live {
-            if !next.contains(n) && matches!(n.name,"armsWindmillAdaptive"|"bodyBalance"|"bodyFoetal"|"bodyRollUp"|"catchFall"|"grab"|"headLook"|"pointArm"|"rollDownStairs"|"stayUpright") {
+            if !next.iter().any(|candidate|candidate.name==n.name) && matches!(n.name,"armsWindmillAdaptive"|"bodyBalance"|"bodyFoetal"|"bodyRollUp"|"catchFall"|"grab"|"headLook"|"pointArm"|"rollDownStairs"|"stayUpright") {
                 nm::send_task_msgs(a,b,w,&[(n.name,vec![("start",Value::Bool(false))])]);
             }
         }
