@@ -68,8 +68,10 @@ impl HeadLook {
         if let Some(x) = self.local {
             (self.pos, self.vel) = crate::nmbb::from_own(x, b);
         }
-        ch.set_stiffness(self.stiffness, self.damping, "un", None);
-        let (neck, head) = ((*NECK())[0], (*NECK())[1]);
+        let [neck, head] = *NECK();
+        for joint in [neck, head] {
+            ch.eff[joint].set_stiffness(self.stiffness, self.damping, None);
+        }
         let strength = (ch.eff[head].strength + ch.eff[neck].strength) * 0.5;
         let damping = (ch.eff[head].damping + ch.eff[neck].damping) * delirium_data::kv!(17);
         let (nl, hl) = (ch.limits(neck), ch.limits(head));

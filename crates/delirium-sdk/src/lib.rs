@@ -1506,7 +1506,6 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     if autonomous_fall {
         let holding=a.more.xs.autonomous_hold && !a.agent.balancing()
             && a.agent.doll.grips.iter().any(|g|g.0==16||g.0==20);
-        let (_,vel)=a.agent.doll.com();
         let supported=if holding {
             let frames:Vec<_>=a.agent.doll.frames().collect();
             [3usize,6].into_iter().any(|k| {
@@ -1516,6 +1515,8 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                     && (frames[0].translation-p).with_z(0.0).length()<0.78
             })
         } else {false};
+        let needs_pedal = holding && !supported;
+        let velocity = if needs_pedal { a.agent.doll.com().1 } else { Vec3::ZERO };
         // Adapt native pulling effort to actual support and the number of held hands.
         // Parameter-only updates retain the existing grip and its progressive pull-up.
         if holding {
@@ -1552,9 +1553,13 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                 ("pullUpStrengthRight",Value::Float(if right{effort*(1.0-0.75*a.more.xs.grip_fatigue[1])}else{0.0}))])]);
         }
         if !holding {a.more.xs.grip_fatigue_at=None;}
-        let msg=with_tp(|tp| delirium::meleetask::grab_pedal(tp,"*",&mut a.more.xs.hold_pedal,holding&&!supported,vel));
+        let msg = if needs_pedal || a.more.xs.hold_pedal {
+            with_tp(|tp| delirium::meleetask::grab_pedal(tp, "*", &mut a.more.xs.hold_pedal, needs_pedal, velocity))
+        } else {
+            None
+        };
         if let Some((name,mut params))=msg {
-            if holding&&!supported {
+            if needs_pedal {
                 let frames:Vec<_>=a.agent.doll.frames().collect();
                 let pelvis=frames[0].translation;
                 let mut toward=Vec3::ZERO;
@@ -1602,16 +1607,22 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     let (me, mv) = a.agent.doll.com();
     let f: Vec<Transform> = a.agent.doll.frames().collect();
     let fwd = Vec3::Z.cross(f[4].translation - f[1].translation).with_z(0.0).normalize_or(Vec3::X);
-    let mine = a as *const NmAgent as usize;
-    let things: Vec<(Vec3, Vec3, bool)> = w.1.iter().map(|o| (o.centre, o.vel, true))
-        .chain(w.3.lock().unwrap_or_else(|e| e.into_inner()).1.iter().filter(|e| e.0 != mine).filter_map(|e| e.2.first().map(|c| ((c.0 + c.1) * 0.5, c.3, false))))
-        .collect();
+    let look_after_due = a.more.xs.look_after.is_some_and(|t| now >= t);
+    let dodge_waiting = !on(a, NM_XR_DODGE) || now < a.more.xs.dodge_at;
+    let things: Vec<(Vec3, Vec3, bool)> = if look_after_due || a.more.xs.fall.is_some() || !dodge_waiting {
+        let mine = a as *const NmAgent as usize;
+        w.1.iter().map(|o| (o.centre, o.vel, true))
+            .chain(w.3.lock().unwrap_or_else(|e| e.into_inner()).1.iter().filter(|e| e.0 != mine).filter_map(|e| e.2.first().map(|c| ((c.0 + c.1) * 0.5, c.3, false))))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let overhead = || things.iter().filter_map(|&(p, v, _)| {
         let (r, down) = (p - me, -v.z);
         let h = r.z - 0.8;
         (h > 0.0 && r.with_z(0.0).length() < 2.5 && down > 1.0).then(|| (p, v, (-down + (down * down + 2.0 * 9.81 * h).sqrt()) / 9.81))
     }).filter(|x| x.2 < 3.0).min_by(|a, b| a.2.total_cmp(&b.2));
-    if a.more.xs.look_after.is_some_and(|t| now >= t) {
+    if look_after_due {
         a.more.xs.look_after = None;
         if std::mem::take(&mut a.more.xs.dodging) {
             send(a, w, "stopAllBehaviours", &[]);
@@ -1735,7 +1746,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
         }
         return;
     }
-    if !on(a, NM_XR_DODGE) || now < a.more.xs.dodge_at || !a.agent.balancing() {
+    if dodge_waiting || !a.agent.balancing() {
         return;
     }
     if let Some((at, v, t)) = overhead() {

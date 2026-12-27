@@ -374,7 +374,7 @@ pub struct Agent {
     pedal: Option<PedalLegs>,
     roll_up: Option<BodyRollUp>,
     brace: Option<BraceForImpact>,
-    head_look: Vec<(Vec3, f32)>,
+    head_look: Option<(Vec3, f32)>,
     shot_look: bool,
     pub(crate) eff_override: Vec<(usize, [f32; 3], f32, f32, f32, Option<f32>)>,
     pub hold: Vec<(String, f32, f32, f32)>,
@@ -450,7 +450,7 @@ impl Agent {
         let mut a = Agent { bodyturn: Default::default(), psanimate: Default::default(), protection_head:None,protection_targets: [None;2], locomotion_drive: None, locomotion_tracking: false, locomotion_terms: None, doll, msgs: Default::default(), push: vec![], contact_wake: false, roles, zero, pelvis_up, facing, random: Random::new((seed * delirium_data::kv!(83)) as u32 + 1), time: 0.0,
                 stiffness: (delirium_data::kv!(31), 1.0), relax: None, config: ConfigureBalance::default(), feedback: vec![], balance: None, lean: None,
                 shot: None, nm_shot: None, nm_hit: None, nm_hit_next: vec![], nm_hit_hold: false, nm_relax: None, nm_head: Default::default(), nm_cf: None, nm_cf_msg: None, nm_twist: Default::default(), nm_fl: Default::default(), nm_fl_msg: None, nm_bw: None, nm_bw_msg: None, extras: Default::default(), overrides: vec![], nm_aw: Default::default(), nm_aw_msg: None, nm_pd: Default::default(), nm_pd_msg: None, nm_bf: Default::default(), nm_bf_msg: None, incoming: vec![], incoming_prev: vec![], incoming_state: 0, incoming_v_ref: Vec3::ZERO, nm_ru: Default::default(), nm_ru_msg: None, nm_rds: Default::default(), nm_rds_msg: None, rds_on: false, bb_on: false, nm_pa: Default::default(), nm_pa_msg: None, nm_gr: Default::default(), obstacles: vec![], nm_gr_msg: None, nm_br: Default::default(), nm_br_msg: None, nm_br_started: None, nm_hf: Default::default(), nm_hf_msg: None, nm_fow: Default::default(), nm_fow_msg: None, catch_fall: None, flinch: None, writhe: None, windmill: None, pedal: None, roll_up: None,
-                brace: None, head_look: vec![], shot_look: false, eff_override: vec![], hold: vec![], follow: vec![], keyframe: vec![], nm_dt: None, held: None, held_eff: vec![], nm_shot_started: None, fallen: false, task_look: None, lean_bias: -delirium_data::kv!(207), hip_yaw: crate::nmdbm::CHAR_YAW(), legs: (crate::nmdbm::CHAR_LEGS().0, crate::nmdbm::CHAR_LEGS().1 * build.parts[0].grown), strength: 1.0, short: heavy / build.parts[0].grown.clamp(delirium_data::kv!(79), 1.0).sqrt(), apart, most: build.parts.first().filter(|p| p.heft != 1.0 || p.grown != 1.0).map_or(1.0, |p| p.heft * p.size.powi(3) * p.grown),
+                brace: None, head_look: None, shot_look: false, eff_override: vec![], hold: vec![], follow: vec![], keyframe: vec![], nm_dt: None, held: None, held_eff: vec![], nm_shot_started: None, fallen: false, task_look: None, lean_bias: -delirium_data::kv!(207), hip_yaw: crate::nmdbm::CHAR_YAW(), legs: (crate::nmdbm::CHAR_LEGS().0, crate::nmdbm::CHAR_LEGS().1 * build.parts[0].grown), strength: 1.0, short: heavy / build.parts[0].grown.clamp(delirium_data::kv!(79), 1.0).sqrt(), apart, most: build.parts.first().filter(|p| p.heft != 1.0 || p.grown != 1.0).map_or(1.0, |p| p.heft * p.size.powi(3) * p.grown),
                 ch: crate::nmrs::ASSET[build.nm].get().and_then(|a| crate::nmrs::joints(build, a)).map(|j| {
                     let mut c = crate::nmrs::Character::new(j, &frames);
                     c.mode = if build.nm == crate::nmrs::MARGE { 2 } else { 1 };
@@ -490,7 +490,7 @@ impl Agent {
             None => self.nm_gr_msg = Some(None),
         }
         self.nm_twist.deactivate();
-        self.head_look.clear();
+        self.head_look = None;
         self.shot_look = false;
         self.relax = None;
         self.doll.unpin();
@@ -612,7 +612,7 @@ impl Agent {
                 (h.pos, h.vel, h.stiffness, h.damping, h.always_look) = (pos, vel, delirium_data::kv!(118), 1.0, true);
                 h.activate(ch, &body);
                 h.local = None;
-                self.head_look = vec![(pos, 1.0 / 60.0)];
+                self.head_look = Some((pos, 1.0 / 60.0));
             }
             self.config.leg_stiffness = delirium_data::kv!(21);
             let body = crate::nmdbm::Body { ch, build, doll: &self.doll, frames: &frames };
@@ -788,7 +788,7 @@ impl Agent {
             }
         }
         if self.ch.is_none() {
-            self.head_look = vec![(s.hit_point, s.head_look_at_wound_max_timer)];
+            self.head_look = Some((s.hit_point, s.head_look_at_wound_max_timer));
         }
         self.shot = Some((s, 0.0));
     }
@@ -828,8 +828,8 @@ impl Agent {
                 let (p, h) = (&st.head_look, &mut self.nm_head);
                 (h.pos, h.vel, h.stiffness, h.damping) = (p.pos, p.vel, p.stiffness, p.damping);
                 (h.always_look, h.always_eyes_horizontal) = (p.always_look, p.always_eyes_horizontal);
-                if !self.head_look.is_empty() {
-                    self.head_look = vec![(p.pos, f32::INFINITY)];
+                if self.head_look.is_some() {
+                    self.head_look = Some((p.pos, f32::INFINITY));
                 }
             }
             "shot" if self.ch.is_none() => self.shot(st.shot),
@@ -883,7 +883,7 @@ impl Agent {
         if let Some(mut f) = self.nm_cf.take() {
             f.deactivate(&mut self.nm_head, &mut self.nm_twist);
         }
-        self.head_look.clear();
+        self.head_look = None;
         self.nm_head.deactivate();
     }
 
@@ -931,18 +931,20 @@ impl Agent {
     pub fn head_look(&mut self, build: &Build, look: Option<(Vec3, Vec3)>, stiffness: f32, damping: f32, always_look: bool, always_eyes_horizontal: bool) {
         match look {
             Some((pos, vel)) => {
-                self.head_look = vec![(pos, f32::INFINITY)];
+                self.head_look = Some((pos, f32::INFINITY));
                 (self.nm_head.vel, self.nm_head.stiffness, self.nm_head.damping) = (vel, stiffness, damping);
                 (self.nm_head.always_look, self.nm_head.always_eyes_horizontal) = (always_look, always_eyes_horizontal);
                 let owned = self.nm_cf.as_ref().is_some_and(|f| f.p.use_head_look) || self.nm_fl.active || self.nm_gr.active || self.nm_br.active || self.nm_hf.active();
                 if let Some(ch) = self.ch.as_mut().filter(|_| !owned) {
-                    let (snap, frames): (_, Vec<Transform>) = (ch.clone(), self.doll.frames().collect());
                     self.nm_head.pos = pos;
-                    self.nm_head.activate(ch, &crate::nmdbm::Body { ch: &snap, build, doll: &self.doll, frames: &frames });
+                    if !self.nm_head.active {
+                        let (snap, frames): (_, Vec<Transform>) = (ch.clone(), self.doll.frames().collect());
+                        self.nm_head.activate(ch, &crate::nmdbm::Body { ch: &snap, build, doll: &self.doll, frames: &frames });
+                    }
                 }
             }
             None => {
-                self.head_look.clear();
+                self.head_look = None;
                 self.nm_head.deactivate();
             }
         }
@@ -1255,7 +1257,7 @@ impl Agent {
         }
         if out.head_look_stop {
             self.nm_head.deactivate();
-            self.head_look.clear();
+            self.head_look = None;
             self.shot_look = false;
         }
         if let Some((stiffness, damping)) = out.head_look_start {
@@ -1264,7 +1266,7 @@ impl Agent {
         }
         if let Some(pos) = out.head_look_target {
             if self.shot_look || out.head_look_activate {
-                self.head_look = vec![(pos, dt)];
+                self.head_look = Some((pos, dt));
             }
             if cf_was || !self.nm_cf.as_ref().is_some_and(|f| f.active) {
                 (self.nm_head.pos, self.nm_head.vel) = (pos, Vec3::ZERO);
@@ -1525,7 +1527,7 @@ impl Agent {
                         self.config.step_clamp_scale = k;
                     }
                     if let Some((pos, vel)) = out.head_look {
-                        self.head_look = vec![(pos, dt)];
+                        self.head_look = Some((pos, dt));
                         let h = &mut self.nm_head;
                         (h.pos, h.vel, h.stiffness, h.damping, h.always_look) = (pos, vel, out.head_look_stiffness, 1.0, true); h.local = None;
                         h.activate(ch, &body);
@@ -1540,7 +1542,7 @@ impl Agent {
                     self.config.step_clamp_scale = k;
                 }
                 if let Some((pos, vel)) = out.head_look {
-                    self.head_look = vec![(pos, dt)];
+                    self.head_look = Some((pos, dt));
                     let h = &mut self.nm_head;
                     (h.pos, h.vel, h.stiffness, h.damping, h.always_look) = (pos, vel, out.head_look_stiffness, 1.0, true); h.local = None;
                     h.activate(ch, &body);
@@ -1776,8 +1778,8 @@ impl Agent {
                 None => {}
             }
             if !self.nm_cf.as_ref().is_some_and(|f| f.p.use_head_look) && !self.nm_fl.active && !self.nm_gr.active && !self.nm_br.active && !self.nm_hf.active() {
-                match self.head_look.first() {
-                    Some(&(pos, _)) => {
+                match self.head_look {
+                    Some((pos, _)) => {
                         self.nm_head.pos = pos;
                         self.nm_head.activate(c.ch, &body);
                     }
@@ -2176,14 +2178,14 @@ impl Agent {
                 }
             }
         }
-        if let Some((pos, left)) = self.head_look.first_mut() {
+        if let Some((pos, left)) = self.head_look.as_mut() {
             *left -= dt;
             for k in [r.neck, r.head].into_iter().flatten().filter(|_| self.ch.is_none()) {
                 let look = (*pos - frames[k].translation).normalize_or(fwd);
                 m[k] = Muscle { target: aim(k, Vec3::Z + look * 0.5), stiffness: m[k].stiffness.max(delirium_data::kv!(65)), damping: 1.0 };
             }
             if *left <= 0.0 {
-                self.head_look.remove(0);
+                self.head_look = None;
             }
         }
         if let Some((share, damping)) = self.relax.as_mut().filter(|_| self.ch.is_none()) {
