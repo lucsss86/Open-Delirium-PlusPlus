@@ -1563,7 +1563,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                 }
                 let dir=toward.normalize_or_zero();
                 let wall=dir.length_squared()>0.5 && [3usize,6].into_iter().any(|k|
-                    w.0.cast(frames[k].translation,dir,0.45).is_some_and(|(_,n)|n.z.abs()<0.35&&n.dot(dir)<-0.5));
+                    w.0.cast(frames[k].translation,dir,0.45).is_some_and(|(_,n)|n.z.abs()<0.35&&n.dot(dir)< -0.5));
                 // Bias the existing pedal cycle toward reachable wall geometry.
                 // No foot constraints or upward impulses: traction is solver-owned.
                 params.push(("centreForwards",Value::Float(if wall{0.20}else{0.0})));
