@@ -36,7 +36,7 @@ struct HazardGaze {id:i32,point:Vec3,centre:Vec3,velocity:Vec3,still:f32,missing
 pub(crate) struct NativeNetwork {
     sensor:NativeSensors,enabled:bool,auto_hazard:bool,brace_enabled:bool,weak_brace:bool,weak_owned:bool,weak_missing:f32,weak_steps:f32,brace_doing:[bool;2],hazard_status:[f32;8],external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
     arms:[PlacementState;2],head_avoid:HeadAvoid,hazard_state:HazardState,shield:ShieldManagement,
-    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,
+    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,foot_gaze_weight:f32,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
     shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,smoothed_layers:Option<[f32;LANES]>,windmill_owned:bool,program:program::Program,
@@ -294,7 +294,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         if net.weak_owned{agent.release_network_brace();net.weak_owned=false;net.weak_missing=0.0;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
         // Do not issue stop messages or remove another owner's follows.
         net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
-        net.sensor=NativeSensors::default();net.wall_latch=None;net.gaze_track=None;
+        net.sensor=NativeSensors::default();net.wall_latch=None;net.gaze_track=None;net.foot_gaze_weight=0.0;
         net.arm_targets=[None;2];net.arm_weights=[0.0;2];
         net.was_balancing=agent.balancing()&&!agent.fallen;
         return;
@@ -432,6 +432,22 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         }else if g.missing>0.8 || distance>2.2 {net.gaze_track=None;}
         else {net.gaze_track=Some(g);}
     }
+    // Balance and falling attention do not require a legacy impact-look flag.
+    // A tracked hazard retains priority; otherwise look toward useful footing.
+    if net.gaze_track.is_none() && layers[ATTENTION]>0.0 {
+        let horizontal=velocity.with_z(0.0);
+        let direction=horizontal.normalize_or(forward.with_z(0.0).normalize_or(Vec3::Y));
+        let falling=!feet && velocity.z < -0.65;
+        let searching=agent.balancing() && (stepping || demand>0.25);
+        let want=if falling{0.85}else if searching{(0.25+demand*0.55).min(0.8)}else{0.0};
+        net.foot_gaze_weight+=(want-net.foot_gaze_weight)*(1.0-(-6.0*dt).exp());
+        if net.foot_gaze_weight>0.015 {
+            let origin=pelvis+direction*(0.45+horizontal.length().min(3.0)*0.25);
+            let target=world.cast(origin,-Vec3::Z,8.0).map_or(origin-Vec3::Z*1.2,|(t,_)|origin-Vec3::Z*t);
+            agent.set_protection_head(Some(nm::ProtectionHead{gaze:target,velocity:Vec3::ZERO,
+                shift:Vec3::ZERO,look_weight:net.foot_gaze_weight*layers[ATTENTION],avoid_weight:0.0}));
+        }
+    } else {net.foot_gaze_weight=0.0;}
     // The optional actuator is the original WEAK brace controller, selected
     // only after this network's real hazard perception and ownership checks.
     if net.weak_brace && !instant_wall {
