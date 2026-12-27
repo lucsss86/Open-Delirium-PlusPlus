@@ -290,6 +290,8 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     net.status[0]=if supported{if net.stable>=0.2{0.0}else{1.0}}else if !feet&&!body{2.0}else if net.down>=0.35{4.0}else{3.0};
     net.status[1]=supported as u8 as f32;net.status[8]=(net.status[0]==4.0) as u8 as f32;
     if !net.enabled||lock{
+        net.status[10]=lock as u8 as f32;
+        net.hazard=None;net.age=0.0;
         net.smoothed_layers=None;
         // Restore borrowed configuration without restarting or stopping a foreign task.
         if let Some((enabled,pos,index,p))=net.turn_saved.take(){
