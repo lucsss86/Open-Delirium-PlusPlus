@@ -11,7 +11,7 @@ impl Agent {
     pub fn set_protection_targets(&mut self,targets:[Option<ProtectionTarget>;2]){self.protection_targets=targets;}
     pub fn network_balance_config(&self)->ConfigureBalance{self.config}
     pub fn protection_other_task_busy(&self)->bool{
-        self.nm_shot.is_some()||self.nm_hit.is_some()||self.nm_gr.active||self.nm_hf.active()
+        self.nm_shot.is_some()||self.nm_hit.is_some()||self.nm_gr.active
     }
     pub fn protection_native_task_busy(&self)->bool{
         self.protection_other_task_busy()||self.nm_br.active
@@ -24,10 +24,11 @@ impl Agent {
     }
     pub(super) fn apply_protection_targets(&mut self,build:&Build,frames:&[Transform]){
         if self.protection_other_task_busy(){return}
+        let falling=self.nm_hf.active()||self.nm_cf.as_ref().is_some_and(|f|f.active);
         let Some(ch)=self.ch.as_mut() else{return};
         if build.parts.len()!=21{return}
         let snap=ch.clone();let body=crate::nmdbm::Body{ch:&snap,build,doll:&self.doll,frames};
-        if let Some(t)=self.protection_head {
+        if let Some(t)=self.protection_head.filter(|_|!falling) {
             let neck=*crate::nmrs::NECK();
             if !self.doll.part_constrained(12) && self.doll.gone&(1<<12)==0 {
                 let mut look=ch.clone();
@@ -53,7 +54,7 @@ impl Agent {
         // Arm reach drives the extra spine motion, not the head's attention.
         // Only contribute the angular demand outside a comfortable arm cone.
         // Keep the pelvis and the original dynamic balancer in control.
-        if self.balance.as_ref().is_some_and(|b| b.on()) && !self.fallen {
+        if !falling && self.balance.as_ref().is_some_and(|b| b.on()) && !self.fallen {
             let chest=(frames[14].translation+frames[18].translation)*0.5;
             let up=Vec3::Z;
             let right=(frames[18].translation-frames[14].translation).with_z(0.0).normalize_or_zero();
@@ -113,6 +114,11 @@ impl Agent {
         for (side,target) in self.protection_targets.into_iter().enumerate(){
             let Some(mut t)=target.filter(|t|t.importance.is_finite()&&t.importance>0.0) else{continue};
             t.importance=t.importance.clamp(0.0,1.0);
+            // Native fall protection retains priority; only imminent bracing contributes.
+            if falling {
+                if !t.brace {continue}
+                t.importance*=0.25;
+            }
             let l=crate::nmshot::limb(side);
             if l.p.iter().any(|&p|self.doll.gone&(1<<p)!=0||self.doll.part_constrained(p)){continue}
             let old:Vec<_>=l.e.iter().map(|&j|ch.eff[j].desired).collect();
