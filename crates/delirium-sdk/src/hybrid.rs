@@ -36,7 +36,7 @@ struct HazardGaze {id:i32,point:Vec3,centre:Vec3,velocity:Vec3,still:f32,missing
 pub(crate) struct NativeNetwork {
     sensor:NativeSensors,enabled:bool,auto_hazard:bool,brace_enabled:bool,weak_brace:bool,weak_owned:bool,weak_missing:f32,weak_steps:f32,brace_doing:[bool;2],hazard_status:[f32;8],external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
     arms:[PlacementState;2],head_avoid:HeadAvoid,hazard_state:HazardState,shield:ShieldManagement,
-    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,foot_gaze_weight:f32,turn_saved:Option<(bool,Vec3,i32,[f32;6])>,
+    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,foot_gaze_weight:f32,attention_output:Option<nm::ProtectionHead>,turn_saved:Option<(bool,Vec3,i32,[f32;6])>,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
     shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,smoothed_layers:Option<[f32;LANES]>,windmill_owned:bool,program:program::Program,
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn nm_agent_network_enable(a:*mut NmAgent,on:i32)->i32{
     a.more.network.enabled=on!=0;
     // The authored automatic dodge is never part of this network.
     a.more.xr&=!NM_XR_DODGE;
-    if on==0{a.agent.set_protection_targets([None;2]);a.more.network.hazard=None;a.more.network.gaze_track=None;a.agent.set_protection_head(None)}
+    if on==0{a.agent.set_protection_targets([None;2]);a.more.network.hazard=None;a.more.network.gaze_track=None;a.more.network.attention_output=None;a.agent.set_protection_head(None)}
     0
 }
 #[unsafe(no_mangle)]
@@ -303,7 +303,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         if net.weak_owned{agent.release_network_brace();net.weak_owned=false;net.weak_missing=0.0;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
         // Do not issue stop messages or remove another owner's follows.
         net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
-        net.sensor=NativeSensors::default();net.wall_latch=None;net.gaze_track=None;net.foot_gaze_weight=0.0;
+        net.sensor=NativeSensors::default();net.wall_latch=None;net.gaze_track=None;net.foot_gaze_weight=0.0;net.attention_output=None;
         net.arm_targets=[None;2];net.arm_weights=[0.0;2];
         net.was_balancing=agent.balancing()&&!agent.fallen;
         return;
@@ -466,6 +466,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             net.gaze_track=Some(HazardGaze{id,point,centre,velocity:Vec3::from_slice(&p[6..9]),still:0.0,missing:0.0,weight:0.0});
         }
     }
+    let mut attention:Option<nm::ProtectionHead>=None;
     if let Some(mut g)=net.gaze_track {
         let packet=hazard.filter(|(id,_)|*id==g.id).map(|(_,p)|p);
         let mut moving=false;
@@ -495,8 +496,8 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
                 let normal=Vec3::from_slice(&p[3..6]).normalize_or(-forward);
                 head_avoid(&mut net.head_avoid,frames[12].translation,g.point,normal,p[12].max(p[11]),0.5,dt)
             } else {(Vec3::ZERO,0.0)};
-            agent.set_protection_head(Some(nm::ProtectionHead{gaze:g.point+g.velocity*0.12,velocity:g.velocity,
-                shift,look_weight:g.weight*layers[ATTENTION],avoid_weight:avoid*budget*layers[ATTENTION]}));
+            attention=Some(nm::ProtectionHead{gaze:g.point+g.velocity*0.12,velocity:g.velocity,
+                shift,look_weight:g.weight*layers[ATTENTION],avoid_weight:avoid*budget*layers[ATTENTION]});
             net.gaze_track=Some(g);
         }else if g.missing>0.8 || distance>2.2 {net.gaze_track=None;}
         else {net.gaze_track=Some(g);}
@@ -517,9 +518,29 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             let origin=pelvis+direction*(0.45+horizontal.length().min(3.0)*0.25);
             let target=world.cast(origin,-Vec3::Z,8.0).map_or(origin-Vec3::Z*1.2,|(t,_)|origin-Vec3::Z*t);
             agent.set_protection_head(Some(nm::ProtectionHead{gaze:target,velocity:Vec3::ZERO,
-                shift:Vec3::ZERO,look_weight:net.foot_gaze_weight*layers[ATTENTION],avoid_weight:0.0}));
+                shift:Vec3::ZERO,look_weight:net.foot_gaze_weight*layers[ATTENTION],avoid_weight:0.0});
         }
     } else {net.foot_gaze_weight*=(-10.0*dt.max(0.0)).exp();}
+    // Crossfade attention targets and release toward native gaze on loss.
+    let alpha=1.0-(-12.0*dt.max(0.0)).exp();
+    net.attention_output=match (net.attention_output,attention) {
+        (Some(prev),Some(mut next))=>{
+            next.gaze=prev.gaze.lerp(next.gaze,alpha);
+            next.velocity=prev.velocity.lerp(next.velocity,alpha);
+            next.shift=prev.shift.lerp(next.shift,alpha);
+            next.look_weight=prev.look_weight+(next.look_weight-prev.look_weight)*alpha;
+            next.avoid_weight=prev.avoid_weight+(next.avoid_weight-prev.avoid_weight)*alpha;
+            Some(next)
+        },
+        (Some(mut prev),None)=>{
+            prev.look_weight*=(-6.0*dt.max(0.0)).exp();
+            prev.avoid_weight*=(-12.0*dt.max(0.0)).exp();
+            (prev.look_weight.max(prev.avoid_weight)>0.008).then_some(prev)
+        },
+        (None,next)=>next,
+    };
+    if layers[ATTENTION]==0.0 {net.attention_output=None;}
+    agent.set_protection_head(net.attention_output);
     // The optional actuator is the original WEAK brace controller, selected
     // only after this network's real hazard perception and ownership checks.
     // Airborne and tilted characters use independent protective arm placement,
