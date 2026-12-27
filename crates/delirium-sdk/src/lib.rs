@@ -1413,6 +1413,12 @@ fn more_step(a: &mut NmAgent, w: &NmWorld, dt: f32) {
 
 fn reactions(a: &mut NmAgent, w: &NmWorld) {
     let on = |a: &NmAgent, b: i32| a.more.xr & b != 0;
+    // Reuse the existing predicted-fall dispatcher without requiring the legacy
+    // ledge flag. Do not take over an externally owned task or a non-humanoid.
+    #[cfg(feature="hybrid")]
+    let autonomous_fall = hybrid::autonomous_fall_allowed(a);
+    #[cfg(not(feature="hybrid"))]
+    let autonomous_fall = false;
     let now = a.clock;
     let b = |v: bool| Value::Bool(v);
     let fallen = a.agent.fallen;
@@ -1456,7 +1462,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
         send(a, w, "grab", &[("start", b(false))]);
     }
     let xs = &a.more.xs;
-    if a.dead || !(on(a, NM_XR_LEDGE) || on(a, NM_XR_DODGE) || on(a, NM_XR_WALL)) && xs.fall.is_none() && xs.look_after.is_none() && !xs.airborne {
+    if a.dead || !(autonomous_fall || on(a, NM_XR_LEDGE) || on(a, NM_XR_DODGE) || on(a, NM_XR_WALL)) && xs.fall.is_none() && xs.look_after.is_none() && !xs.airborne {
         return;
     }
     let arms_out = |a: &mut NmAgent| send(a, w, "bodyBalance", &[("start", b(true)), ("armsOutOnPush", b(true)), ("armsOutOnPushMultiplier", Value::Float(1.0)), ("armsOutOnPushTimeout", Value::Float(ARMS_OUT_TIMEOUT))]);
@@ -1491,7 +1497,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             a.more.xs.airborne = false;
             send(a, w, "bodyBalance", &[("start", b(true))]);
         }
-    } else if on(a, NM_XR_LEDGE) && mv.z < -0.8 && land > 0.4 && a.agent.balancing() {
+    } else if (autonomous_fall || on(a, NM_XR_LEDGE)) && mv.z < -0.8 && land > 0.4 && a.agent.balancing() {
         if mv.truncate().length() > 0.8 && land > 0.8 {
             send(a, w, "stopAllBehaviours", &[]);
             send(a, w, "smartFall", &[("start", b(true)), ("tumble", Value::Float(TUMBLE))]);
