@@ -821,12 +821,12 @@ pub unsafe extern "C" fn nm_protection_head_math(input:*const f32,len:i32,out:*m
 // this adapter uses Delirium triangle sweeps and known oriented obstacle boxes.
 // Constant linear velocity only; no claim of full patch/acceleration parity.
 #[derive(Default)]
-struct NativeSensors{chest_velocity:Option<Vec3>,object_velocity:std::collections::HashMap<i32,Vec3>}
+struct NativeSensors{chest_velocity:Option<Vec3>,object_velocity:std::collections::HashMap<i32,Vec3>,accelerations:std::collections::HashMap<i32,Vec3>}
 fn sense_hazard(agent:&Agent,world:&Collision,obstacles:&[Obstacle],frames:&[Transform],chest:Vec3,velocity:Vec3,supported:bool,sensor:&mut NativeSensors,dt:f32)->Option<(i32,[f32;14])>{
     let chest_acc=sensor.chest_velocity.map_or(Vec3::ZERO,|v|(velocity-v)/dt.max(1e-6));
     sensor.chest_velocity=Some(velocity);
-    let mut accelerations=std::collections::HashMap::new();
-    for o in obstacles{let acc=sensor.object_velocity.get(&o.id).map_or(Vec3::ZERO,|v|(o.vel-*v)/dt.max(1e-6));accelerations.insert(o.id,acc);}
+    sensor.accelerations.clear();
+    for o in obstacles{let acc=sensor.object_velocity.get(&o.id).map_or(Vec3::ZERO,|v|(o.vel-*v)/dt.max(1e-6));sensor.accelerations.insert(o.id,acc);}
     sensor.object_velocity.clear();
     sensor.object_velocity.extend(obstacles.iter().map(|o|(o.id,o.vel)));
     let settings=hz::Settings::default();
@@ -863,7 +863,7 @@ fn sense_hazard(agent:&Agent,world:&Collision,obstacles:&[Obstacle],frames:&[Tra
     let passive=obstacles.iter().filter_map(|o|{
         if o.vel.length()<0.30&&o.half.length()<0.40&&o.inv_mass>0.15{return None}
         let point=hz::nearest_on_box(o,chest);
-        let (score,importance)=hz::passive_score(point,chest,accelerations[&o.id],chest_acc,
+        let (score,importance)=hz::passive_score(point,chest,sensor.accelerations[&o.id],chest_acc,
             if supported{Vec3::Z}else{Vec3::ZERO},1.0,0.5,true)?;
         let normal=(chest-point).normalize_or_zero();let v=o.vel+o.spin.cross(point-o.com);
         Some((score,(o.id,[point.x,point.y,point.z,normal.x,normal.y,normal.z,v.x,v.y,v.z,
