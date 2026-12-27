@@ -36,7 +36,7 @@ struct HazardGaze {id:i32,point:Vec3,centre:Vec3,velocity:Vec3,still:f32,missing
 pub(crate) struct NativeNetwork {
     sensor:NativeSensors,enabled:bool,auto_hazard:bool,brace_enabled:bool,weak_brace:bool,weak_owned:bool,weak_missing:f32,weak_steps:f32,brace_doing:[bool;2],hazard_status:[f32;8],external_lock:bool,hazard:Option<(i32,[f32;14])>,age:f32,
     arms:[PlacementState;2],head_avoid:HeadAvoid,hazard_state:HazardState,shield:ShieldManagement,
-    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,foot_gaze_weight:f32,
+    stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,foot_gaze_weight:f32,turn_saved:Option<(bool,Vec3,i32,[f32;6])>,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
     shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,smoothed_layers:Option<[f32;LANES]>,windmill_owned:bool,program:program::Program,
@@ -291,6 +291,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     net.status[1]=supported as u8 as f32;net.status[8]=(net.status[0]==4.0) as u8 as f32;
     if !net.enabled||lock{
         net.smoothed_layers=None;
+        net.turn_saved=None;
         if net.weak_owned{agent.release_network_brace();net.weak_owned=false;net.weak_missing=0.0;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
         // Do not issue stop messages or remove another owner's follows.
         net.hazard_status=[net.auto_hazard as u8 as f32,-1.0,0.0,0.0,0.0,0.0,0.0,net.hazard_state.free_time];
@@ -387,6 +388,26 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             hazard=Some((id,p));instant_wall=true;
             net.wall_latch=Some((id,p,left-dt));
         }else{net.wall_latch=None;}
+    }
+    // Turn-to-Brace borrows only the native balance turning parameters.
+    // Parameter-only messages preserve the running balance episode.
+    let turn_target=hazard.filter(|(_,p)|agent.balancing()&&net.brace_enabled&&p[11]>0.2&&p[10]<0.7&&p[13]==0.0)
+        .map(|(_,p)|Vec3::from_slice(&p[0..3]))
+        .filter(|p|(*p-chest).with_z(0.0).normalize_or_zero().dot(forward)<0.25);
+    use delirium::msg::Value::{Bool as TB,Float as TF,Vec3 as TV,Int as TI};
+    if let Some(target)=turn_target {
+        let p=&agent.msgs.body_balance;
+        if net.turn_saved.is_none(){net.turn_saved=Some((p.use_body_turn,p.head_look_pos,p.head_look_instance_index,
+            [p.turn_off_prob,p.turn2_target_prob,p.turn2_vel_prob,p.turn_away_prob,p.turn_left_prob,p.turn_right_prob]));}
+        nm::send_task_msgs(agent,build,world,&[("bodyBalance",vec![("useBodyTurn",TB(true)),("headLookPos",TV(target)),
+            ("headLookInstanceIndex",TI(-1)),("turnOffProb",TF(0.0)),("turn2TargetProb",TF(1.0)),
+            ("turn2VelProb",TF(0.0)),("turnAwayProb",TF(0.0)),("turnLeftProb",TF(0.0)),("turnRightProb",TF(0.0))])]);
+    } else if let Some((enabled,pos,index,p))=net.turn_saved.take(){
+        if agent.balancing(){
+            nm::send_task_msgs(agent,build,world,&[("bodyBalance",vec![("useBodyTurn",TB(enabled)),("headLookPos",TV(pos)),
+                ("headLookInstanceIndex",TI(index)),("turnOffProb",TF(p[0])),("turn2TargetProb",TF(p[1])),
+                ("turn2VelProb",TF(p[2])),("turnAwayProb",TF(p[3])),("turnLeftProb",TF(p[4])),("turnRightProb",TF(p[5]))])]);
+        }
     }
     // Attention is a separate owner from arm protection. Retain the same
     // moving obstacle between prediction misses, even during balance stepping.
