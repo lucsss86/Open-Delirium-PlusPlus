@@ -1,0 +1,32 @@
+name: V4 physical simulation
+on:
+  push:
+    branches: [v4-autonomous-network]
+    paths: ['.github/workflows/v4-physical-tests.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  physics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --release -p delirium-sdk --features hybrid
+      - name: Run real physics regression scenarios
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p reports
+          failed=0
+          for test in test_native.py test_support_restore.py tests/replay_protection.py test_hazard_animals.py test_psanimate.py test_bodyturn.py test_turn_footing.py; do
+            echo "::group::$test"
+            python3 "SDK/build-kit/ports/native093/$test" "$PWD/target/release/libdelirium_physics.so" 2>&1 | tee "reports/$(basename "$test" .py).log" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v4-physical-simulation-reports
+          path: reports/
