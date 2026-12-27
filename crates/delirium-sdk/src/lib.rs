@@ -1481,7 +1481,16 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
         let holding=a.more.xs.autonomous_hold && !a.agent.balancing()
             && a.agent.doll.grips.iter().any(|g|g.0==16||g.0==20);
         let (_,vel)=a.agent.doll.com();
-        let msg=with_tp(|tp| delirium::meleetask::grab_pedal(tp,"*",&mut a.more.xs.hold_pedal,holding,vel));
+        let supported=if holding {
+            let frames:Vec<_>=a.agent.doll.frames().collect();
+            [3usize,6].into_iter().any(|k| {
+                let p=frames[k].translation;
+                a.agent.doll.recovery_foot_contact(k,p)
+                    && frames[0].translation.z-p.z>0.28
+                    && (frames[0].translation-p).with_z(0.0).length()<0.78
+            })
+        } else {false};
+        let msg=with_tp(|tp| delirium::meleetask::grab_pedal(tp,"*",&mut a.more.xs.hold_pedal,holding&&!supported,vel));
         if let Some((name,params))=msg {
             nm::send_task_msgs(&mut a.agent,&a.build,&w.0,&[(name,params)]);
         }
