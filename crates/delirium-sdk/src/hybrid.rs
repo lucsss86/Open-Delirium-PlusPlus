@@ -568,11 +568,15 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             let surface=obstacle.map_or(surface,|o|hz::nearest_on_box(o,chest));
             let (target,index)=obstacle.map_or((surface,-1),|o|(o.rot.inverse()*(surface-o.at),id));
             let closing=((Vec3::from_slice(&p[6..9])-velocity).dot(Vec3::from_slice(&p[3..6]).normalize_or(-forward))).max(0.0);
-            let intensity=p[11].clamp(0.0,1.0).max((closing/4.0).clamp(0.0,1.0));
+            let urgency=p[11].clamp(0.0,1.0);
+            let imminence=(1.0-p[10]/0.70).clamp(0.0,1.0);
+            let mass_ratio=(p[9]/agent.doll.mass().max(0.001)).clamp(0.0,1.0);
+            let impact_priority=(closing/4.0).clamp(0.0,1.0)*(0.35+0.65*mass_ratio);
+            let intensity=urgency.max(impact_priority).max(imminence*urgency.sqrt())*layers[BRACE_LEFT].max(layers[BRACE_RIGHT]).clamp(0.0,1.0);
             use delirium::msg::Value::{Vec3 as V,Float as F,Int as I,Bool as B};
             nm::send_task_msgs(agent,build,world,&[
                 ("braceForImpact",vec![("pos",V(target)),("look",V(target)),("instanceIndex",I(index)),
-                    ("grabStrength",F(0.0)),("grabDistance",F(0.0)),("grabHoldTimer",F(0.0)),("grabDontLetGo",B(false)),("bodyStiffness",F(6.0+6.0*intensity)),("legStiffness",F(8.0+4.0*intensity))]),
+                    ("grabStrength",F(0.0)),("grabDistance",F(0.0)),("grabHoldTimer",F(0.0)),("grabDontLetGo",B(false)),("bodyStiffness",F(4.0+10.0*intensity)),("legStiffness",F(6.0+8.0*intensity))]),
                 ("configureBalance",vec![("stepClampScale",F(1.0))])]);
             net.weak_missing=0.0;net.status[6]=p[11];net.status[7]=p[10];
             net.hazard_status=[net.auto_hazard as u8 as f32,id as f32,p[10],p[11],p[13],4.0,4.0,0.0];
