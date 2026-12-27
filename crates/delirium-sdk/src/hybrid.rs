@@ -486,7 +486,10 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     }
     // Balance and falling attention do not require a legacy impact-look flag.
     // A tracked hazard retains priority; otherwise look toward useful footing.
-    if net.gaze_track.is_none() && layers[ATTENTION]>0.0 {
+    let imminent_hazard=hazard.is_some_and(|(_,p)|p[10]<0.35&&p[11].max(p[12])>0.35);
+    let footing_urgent=(!feet&&velocity.z < -0.65)||(agent.balancing()&&demand>0.65);
+    let use_footing=!imminent_hazard&&(footing_urgent||net.gaze_track.is_none());
+    if use_footing && layers[ATTENTION]>0.0 {
         let horizontal=velocity.with_z(0.0);
         let direction=horizontal.normalize_or(forward.with_z(0.0).normalize_or(Vec3::Y));
         let falling=!feet && velocity.z < -0.65;
@@ -499,7 +502,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             agent.set_protection_head(Some(nm::ProtectionHead{gaze:target,velocity:Vec3::ZERO,
                 shift:Vec3::ZERO,look_weight:net.foot_gaze_weight*layers[ATTENTION],avoid_weight:0.0}));
         }
-    } else {net.foot_gaze_weight=0.0;}
+    } else {net.foot_gaze_weight*=(-10.0*dt.max(0.0)).exp();}
     // The optional actuator is the original WEAK brace controller, selected
     // only after this network's real hazard perception and ownership checks.
     // Airborne and tilted characters use independent protective arm placement,
