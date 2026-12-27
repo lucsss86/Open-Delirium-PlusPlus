@@ -571,7 +571,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             let palms:Vec<usize>=[16usize,20].into_iter().filter(|&k|
                 layers[if k==16{BRACE_LEFT}else{BRACE_RIGHT}]>0.0 && agent.doll.hazard_contact(k,id) && !agent.doll.part_constrained(k)
                 && (frames[k].translation-target).dot(normal).abs()<0.12).collect();
-            if !palms.is_empty() {
+            if !palms.is_empty() && closing>0.15 && budget>0.45 {
                 // A genuine palm contact may already have stopped COM motion;
                 // give one small release push, scaled up only for a moving body.
                 let impulse=normal*(agent.doll.mass()*(closing*0.22).clamp(0.0,0.28)/palms.len() as f32);
