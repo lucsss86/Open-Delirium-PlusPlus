@@ -1098,6 +1098,9 @@ struct Xs {
     hold: Option<f64>,
     autonomous_hold: bool,
     hold_pedal: bool,
+    tumble_owned: bool,
+    tumble_contact_at: f64,
+    tumble_motion_at: f64,
     dodge_at: f64,
     fall: Option<(f64, bool)>,
     look_after: Option<f64>,
@@ -1510,6 +1513,27 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             nm::send_task_msgs(&mut a.agent,&a.build,&w.0,&[(name,params)]);
         }
     }
+    // A tumble is a continuous physical episode, including flat ground.
+    if autonomous_fall && !a.more.xs.autonomous_hold && a.agent.doll.grips.is_empty() {
+        let (_,vel)=a.agent.doll.com();
+        let spin=a.agent.doll.vel(0).1.with_z(0.0).length();
+        let speed=vel.with_z(0.0).length();
+        let contact=a.agent.doll.collided(&[0,1,2,4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20]);
+        if contact {a.more.xs.tumble_contact_at=now;}
+        if spin>0.9 && speed>0.55 {a.more.xs.tumble_motion_at=now;}
+        let active=!a.agent.balancing() && a.more.xs.curl.is_none();
+        if !a.more.xs.tumble_owned && active && contact && spin>1.8 && speed>0.9 {
+            a.more.xs.tumble_owned=true;
+            send(a,w,"rollDownStairs",&[("start",b(true)),("spinWhenInAir",b(false))]);
+        } else if a.more.xs.tumble_owned && (!active || now-a.more.xs.tumble_contact_at>450.0 || now-a.more.xs.tumble_motion_at>350.0) {
+            a.more.xs.tumble_owned=false;
+            send(a,w,"rollDownStairs",&[("start",b(false))]);
+        }
+    } else if a.more.xs.tumble_owned {
+        a.more.xs.tumble_owned=false;
+        if autonomous_fall {send(a,w,"rollDownStairs",&[("start",b(false))]);}
+    }
+    if a.more.xs.tumble_owned {return;}
     let xs = &a.more.xs;
     if a.dead || !(autonomous_fall || on(a, NM_XR_LEDGE) || on(a, NM_XR_DODGE) || on(a, NM_XR_WALL)) && xs.fall.is_none() && xs.look_after.is_none() && !xs.airborne {
         return;
