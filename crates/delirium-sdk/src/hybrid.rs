@@ -666,13 +666,23 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         let authored=layers[lane];
         if authored==0.0{targets[side]=None;net.arm_targets[side]=None;net.arm_weights[side]=0.0;net.status[2+side]=0.0;continue}
         let desired=targets[side].map_or(0.0,|t|t.importance)*budget*authored;
-        if let Some(t)=targets[side]{net.arm_targets[side]=Some(t);}
-        let rate=if demand>0.50&&desired<net.arm_weights[side]{18.0}else if desired>net.arm_weights[side]{13.0}else{5.0};
-        if instant_wall && targets[side].is_some() {
-            net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt).exp());
-        } else {
-            net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt).exp());
+        if let Some(mut t)=targets[side]{
+            if let Some(prev)=net.arm_targets[side] {
+                // Smooth the request itself, not just its activation weight.
+                // Fast interception remains responsive; ordinary reaches stay compliant.
+                let response=if instant_wall {28.0} else if t.brace {20.0} else {9.0};
+                let alpha=1.0-(-response*dt.max(0.0)).exp();
+                t.position=prev.position.lerp(t.position,alpha);
+                t.velocity=prev.velocity.lerp(t.velocity,alpha);
+                t.normal=prev.normal.lerp(t.normal,alpha).normalize_or(t.normal);
+                t.reach_hint=prev.reach_hint.lerp(t.reach_hint,alpha);
+                t.stiffness=prev.stiffness+(t.stiffness-prev.stiffness)*alpha;
+                t.damping_ratio=prev.damping_ratio+(t.damping_ratio-prev.damping_ratio)*alpha;
+            }
+            net.arm_targets[side]=Some(t);
         }
+        let rate=if demand>0.50&&desired<net.arm_weights[side]{18.0}else if desired>net.arm_weights[side]{13.0}else{5.0};
+        net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt.max(0.0)).exp());
         targets[side]=net.arm_targets[side].filter(|_|net.arm_weights[side]>0.015).map(|mut t|{t.importance=net.arm_weights[side];t});
         net.status[2+side]=targets[side].map_or(0.0,|t|t.importance);
         if targets[side].is_none(){net.arm_targets[side]=None;}
