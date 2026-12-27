@@ -506,8 +506,14 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
                     let gap=(shoulder_pos-surface).dot(normal);
                     if gap> -0.12 && shoulder_pos.distance(surface)<length+0.22 {
                         let pos=surface+normal*0.035;
+                        // Proportional wall support: closing speed and balance demand
+                        // determine urgency; a stationary palm need not push hard.
+                        let closing=(-velocity.dot(normal)).max(0.0);
+                        let urgency=(closing/3.0).clamp(0.0,1.0);
+                        let support=(1.0-budget).clamp(0.0,1.0);
+                        let intensity=urgency.max(support*0.65);
                         targets[side]=Some(nm::ProtectionTarget{position:pos,normal,velocity:Vec3::ZERO,
-                            importance:1.0,stiffness:12.0,damping_ratio:1.0,wall:true,brace:true,reach_hint:surface});
+                            importance:0.25+0.75*intensity,stiffness:6.0+6.0*intensity,damping_ratio:1.0,wall:true,brace:true,reach_hint:surface});
                         net.hazard_status[5+side]=3.0;
                     }
                     continue;
@@ -566,7 +572,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             if !palms.is_empty() {
                 // A genuine palm contact may already have stopped COM motion;
                 // give one small release push, scaled up only for a moving body.
-                let impulse=normal*(agent.doll.mass()*(closing*0.22).clamp(0.06,0.28)/palms.len() as f32);
+                let impulse=normal*(agent.doll.mass()*(closing*0.22).clamp(0.0,0.28)/palms.len() as f32);
                 for k in palms {
                     agent.doll.impulse(k,frames[k].translation,impulse*layers[if k==16{BRACE_LEFT}else{BRACE_RIGHT}]);
                     net.hazard_status[if k==16{5}else{6}]=4.0;
