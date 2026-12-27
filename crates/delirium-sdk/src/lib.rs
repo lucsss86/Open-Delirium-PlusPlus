@@ -1438,9 +1438,9 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     }
     if a.agent.balancing() {
         a.more.xs.curled = false;
-    } else if on(a, NM_XR_CURL_UP) && !a.dead && !a.more.xs.curled && a.still >= 1.0 {
+    } else if (autonomous_fall || on(a, NM_XR_CURL_UP)) && !a.dead && !a.more.xs.curled && a.still >= 1.0 && (!autonomous_fall || fallen) {
         a.more.xs.curled = true;
-        if coin() {
+        if (autonomous_fall && fallen) || (!autonomous_fall && coin()) {
             a.more.xs.curl = Some(now + 3000.0);
             send(a, w, "bodyFoetal", &[("start", b(true))]);
         }
