@@ -401,7 +401,30 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     // Parameter-only messages preserve the running balance episode.
     let turn_target=hazard.filter(|(_,p)|agent.balancing()&&net.brace_enabled&&p[11]>0.2&&p[10]<0.7&&p[13]==0.0)
         .map(|(_,p)|Vec3::from_slice(&p[0..3]))
-        .filter(|p|(*p-chest).with_z(0.0).normalize_or_zero().dot(forward)<0.25);
+        .filter(|p|{
+            // Estimate remaining reach and yaw from the current physical pose.
+            // Do not turn the root simply because a hazard is behind it.
+            let direction=(*p-chest).with_z(0.0).normalize_or_zero();
+            let torso_right=(frames[18].translation-frames[14].translation).with_z(0.0).normalize_or_zero();
+            let torso_forward=Vec3::Z.cross(torso_right).normalize_or(forward);
+            let head_forward=(frames[12].rotation*Vec3::Y).with_z(0.0).normalize_or(torso_forward);
+            let yaw=|a:Vec3,b:Vec3|a.dot(b).clamp(-1.0,1.0).acos();
+            let torso_used=yaw(forward,torso_forward);
+            let torso_need=yaw(torso_forward,direction);
+            let head_used=yaw(torso_forward,head_forward);
+            let head_need=yaw(head_forward,direction);
+            let arms_limited=[14usize,18].into_iter().all(|k|{
+                let reach=frames[k].translation.distance(frames[k+1].translation)+frames[k+1].translation.distance(frames[k+2].translation);
+                agent.doll.gone&(1<<(k+2))!=0 || agent.doll.part_constrained(k+2) ||
+                frames[k].translation.distance(*p)>reach*0.92 ||
+                torso_forward.dot((*p-frames[k].translation).with_z(0.0).normalize_or_zero())< -0.25
+            });
+            let torso_limit=torso_used>0.45 && torso_need>0.40;
+            let head_limit=head_used>0.65 && head_need>0.30;
+            let torso_requests_more=torso_used>0.55 && torso_need>0.65 &&
+                torso_forward.cross(direction).z*forward.cross(torso_forward).z>0.0;
+            (torso_limit && head_limit && arms_limited) || torso_requests_more
+        });
     use delirium::msg::Value::{Bool as TB,Float as TF,Vec3 as TV,Int as TI};
     if let Some(target)=turn_target {
         let p=&agent.msgs.body_balance;
