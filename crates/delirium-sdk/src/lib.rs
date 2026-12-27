@@ -1099,6 +1099,7 @@ struct Xs {
     autonomous_hold: bool,
     hold_pedal: bool,
     grip_fatigue: f32,
+    hold_edge: Option<(Vec3,Vec3)>,
     grip_fatigue_at: Option<f64>,
     tumble_owned: bool,
     impact_attention: Option<(Vec3,Vec3,f64,u8)>,
@@ -1526,8 +1527,24 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             let fatigue=a.more.xs.grip_fatigue;
             let effort=(if supported {0.42} else if left&&right {0.28} else {0.12})*(1.0-0.75*fatigue);
             let grip_strength=0.85*(1.0-0.92*fatigue);
+            let frames:Vec<_>=a.agent.doll.frames().collect();
+            let can_join=|k:usize| {
+                let hand=k+2;
+                if a.agent.doll.gone&(1<<hand)!=0 || a.agent.doll.part_constrained(hand) {return false;}
+                let Some((p,q))=a.more.xs.hold_edge else {return false;};
+                let shoulder=frames[k].translation;
+                let edge=q-p;
+                let target=p+edge*((shoulder-p).dot(edge)/edge.length_squared().max(0.0001)).clamp(0.0,1.0);
+                let reach=shoulder.distance(frames[k+1].translation)+frames[k+1].translation.distance(frames[hand].translation);
+                let delta=target-frames[hand].translation;
+                let clear=delta.length()<0.03 || w.0.cast(frames[hand].translation,delta.normalize_or_zero(),delta.length()).is_none_or(|(t,_)|t>=delta.length()-0.06);
+                clear && shoulder.distance(target)<reach*(0.92-0.18*fatigue)
+            };
+            let use_left=left||can_join(14);
+            let use_right=right||can_join(18);
             nm::send_task_msgs(&mut a.agent,&a.build,&w.0,&[("grab",vec![
                 ("grabStrength",Value::Float(grip_strength)),
+                ("useLeft",Value::Bool(use_left)),("useRight",Value::Bool(use_right)),
                 ("pullUpStrengthLeft",Value::Float(if left{effort}else{0.0})),
                 ("pullUpStrengthRight",Value::Float(if right{effort}else{0.0}))])]);
         }
@@ -1671,6 +1688,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
                 let right_hand=!autonomous_fall||(available(20)&&(reachable(18,p1)||reachable(18,p2)));
                 if left||right_hand {
                     if autonomous_fall {
+                        a.more.xs.hold_edge=Some((p1,p2));
                         // Native Grab already implements progressive muscle-driven pull-up.
                         // Keep grips breakable and enable effort only on selected arms.
                         send(a,w,"grab",&[("start",b(true)),("linegrab",b(true)),("justbrace",b(false)),
