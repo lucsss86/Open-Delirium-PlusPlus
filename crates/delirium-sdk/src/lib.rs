@@ -1097,6 +1097,7 @@ struct Xs {
     airborne: bool,
     hold: Option<f64>,
     autonomous_hold: bool,
+    hold_pedal: bool,
     dodge_at: f64,
     fall: Option<(f64, bool)>,
     look_after: Option<f64>,
@@ -1462,6 +1463,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
         // Yield bookkeeping to the new task owner without issuing a foreign stop.
         a.more.xs.hold=None;
         a.more.xs.autonomous_hold=false;
+        a.more.xs.hold_pedal=false;
     }
     if a.more.xs.hold.is_some_and(|t| now >= t) {
         let gripping=a.agent.doll.grips.iter().any(|g|g.0==16||g.0==20);
@@ -1471,6 +1473,17 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             a.more.xs.hold = None;
             a.more.xs.autonomous_hold=false;
             send(a, w, "grab", &[("start", b(false))]);
+        }
+    }
+    // Reuse the native balance-grab pedal controller only for owned,
+    // physically established hanging grips.
+    if autonomous_fall {
+        let holding=a.more.xs.autonomous_hold && !a.agent.balancing()
+            && a.agent.doll.grips.iter().any(|g|g.0==16||g.0==20);
+        let (_,vel)=a.agent.doll.com();
+        let msg=with_tp(|tp| delirium::meleetask::grab_pedal(tp,"*",&mut a.more.xs.hold_pedal,holding,vel));
+        if let Some((name,params))=msg {
+            nm::send_task_msgs(&mut a.agent,&a.build,&w.0,&[(name,params)]);
         }
     }
     let xs = &a.more.xs;
