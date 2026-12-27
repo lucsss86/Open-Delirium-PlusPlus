@@ -8,5 +8,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p delirium-sdk --features hybrid --lib
+      - run: cargo test -p delirium-sdk --features hybrid
       - run: cargo build --release -p delirium-sdk --features hybrid
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v4-linux-sdk
+          path: target/release/libdelirium_physics.so
+          if-no-files-found: error
