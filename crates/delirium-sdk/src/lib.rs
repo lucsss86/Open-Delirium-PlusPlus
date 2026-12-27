@@ -1491,7 +1491,22 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             })
         } else {false};
         let msg=with_tp(|tp| delirium::meleetask::grab_pedal(tp,"*",&mut a.more.xs.hold_pedal,holding&&!supported,vel));
-        if let Some((name,params))=msg {
+        if let Some((name,mut params))=msg {
+            if holding&&!supported {
+                let frames:Vec<_>=a.agent.doll.frames().collect();
+                let pelvis=frames[0].translation;
+                let mut toward=Vec3::ZERO;
+                for g in &a.agent.doll.grips {
+                    if g.0==16||g.0==20 {toward+= (frames[g.0 as usize].translation-pelvis).with_z(0.0);}
+                }
+                let dir=toward.normalize_or_zero();
+                let wall=dir.length_squared()>0.5 && [3usize,6].into_iter().any(|k|
+                    w.0.cast(frames[k].translation,dir,0.45).is_some_and(|(_,n)|n.z.abs()<0.35&&n.dot(dir)<-0.5));
+                // Bias the existing pedal cycle toward reachable wall geometry.
+                // No foot constraints or upward impulses: traction is solver-owned.
+                params.push(("centreForwards",Value::Float(if wall{0.20}else{0.0})));
+                params.push(("centreUp",Value::Float(if wall{0.10}else{0.0})));
+            }
             nm::send_task_msgs(&mut a.agent,&a.build,&w.0,&[(name,params)]);
         }
     }
