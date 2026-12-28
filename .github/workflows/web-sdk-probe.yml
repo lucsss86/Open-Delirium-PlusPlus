@@ -18,7 +18,7 @@ jobs:
       - name: Compile native physics for WebAssembly
         run: |
           emcc --version
-          cargo +stable build --release -p delirium-sdk --features hybrid --target wasm32-unknown-emscripten
+          RUSTFLAGS='-C panic=abort' cargo +stable build --release -p delirium-sdk --features hybrid --target wasm32-unknown-emscripten
       - uses: actions/upload-artifact@v4
         with:
           name: web-sdk-probe
