@@ -603,7 +603,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
                 nm::send_task_msgs(agent,build,world,&[("configureBalance",vec![("stepClampScale",F(net.weak_steps))])]);
             }
         }
-        if net.weak_owned && hazard.is_none(){return;}
+        // Keep arm output and release smoothing active during brief hazard loss.
     }
     if net.weak_owned && (!net.weak_brace || instant_wall || agent.fallen || up.z<=0.58 || !feet || net.social_mask!=0){agent.release_network_brace();net.weak_owned=false;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
     let mut targets=[None;2];
@@ -749,7 +749,15 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         let authored=layers[lane];
         if authored==0.0{targets[side]=None;net.arm_targets[side]=None;net.arm_weights[side]=0.0;net.status[2+side]=0.0;continue}
         if net.social_mask&(1<<side)!=0 {net.arm_targets[side]=None;net.arm_weights[side]=0.0;targets[side]=None;continue;}
-        let desired=targets[side].map_or(0.0,|t|t.importance)*budget.max(if net.weak_owned{0.55}else{0.0})*authored;
+        let hand=if side==0{16}else{20};
+        let free=agent.doll.gone&(1<<hand)==0&&!agent.doll.part_constrained(hand)&&!agent.doll.grips.iter().any(|g|g.0==hand);
+        if !free{net.arm_targets[side]=None;net.arm_weights[side]=0.0;targets[side]=None;net.status[2+side]=0.0;continue;}
+        // Retain the current protective arm request while WEAK owns the
+        // reaction; a lost intercept or step budget must not drop the arms.
+        let sustained=net.weak_owned&&net.weak_missing<0.18;
+        if sustained&&targets[side].is_none(){targets[side]=net.arm_targets[side].filter(|t|t.brace&&!t.wall);}
+        let desired=targets[side].map_or(0.0,|t|t.importance)*budget.max(if sustained{0.70}else{0.0})*authored;
+        let desired=if sustained&&targets[side].is_some_and(|t|t.brace){desired.max(net.arm_weights[side]*0.995).min(authored)}else{desired};
         if let Some(mut t)=targets[side]{
             if let Some(prev)=net.arm_targets[side] {
                 // Smooth the request itself, not just its activation weight.
@@ -765,7 +773,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             }
             net.arm_targets[side]=Some(t);
         }
-        let rate=if demand>0.50&&desired<net.arm_weights[side]{18.0}else if desired>net.arm_weights[side]{13.0}else{5.0};
+        let rate=if !sustained&&demand>0.50&&desired<net.arm_weights[side]{18.0}else if desired>net.arm_weights[side]{13.0}else{5.0};
         net.arm_weights[side]+=(desired-net.arm_weights[side])*(1.0-(-rate*dt.max(0.0)).exp());
         targets[side]=net.arm_targets[side].filter(|_|net.arm_weights[side]>0.015).map(|mut t|{t.importance=net.arm_weights[side];t});
         net.status[2+side]=targets[side].map_or(0.0,|t|t.importance);
