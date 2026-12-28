@@ -11,7 +11,7 @@ jobs:
         include:
           - {os: windows-latest, target: x86_64-pc-windows-msvc, cpu: x86-64-v3, name: windows-avx2, file: delirium_physics.dll}
           - {os: windows-latest, target: x86_64-pc-windows-msvc, cpu: x86-64, name: windows-no-avx, file: delirium_physics.dll}
-          - {os: ubuntu-latest, target: x86_64-unknown-linux-gnu, cpu: x86-64, name: linux-no-avx, file: libdelirium_physics.so}
+          - {os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, cpu: x86-64, name: linux-no-avx, file: libdelirium_physics.so}
     runs-on: ${{ matrix.os }}
     env:
       RUSTFLAGS: "-C target-cpu=${{ matrix.cpu }}"
@@ -69,7 +69,7 @@ jobs:
       - name: Compile device SDK (static)
         run: cargo rustc --locked --release -p delirium-sdk --features hybrid --target aarch64-apple-ios --lib --crate-type staticlib
       - name: Check device architecture
-        run: lipo -verify_arch arm64 target/aarch64-apple-ios/release/libdelirium_physics.a
+        run: lipo target/aarch64-apple-ios/release/libdelirium_physics.a -verify_arch arm64
       - uses: actions/upload-artifact@v4
         with:
           name: v4-ios-arm64

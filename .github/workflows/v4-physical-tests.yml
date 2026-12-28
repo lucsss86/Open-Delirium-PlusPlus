@@ -19,7 +19,7 @@ jobs:
           set -uo pipefail
           mkdir -p reports
           failed=0
-          for test in test_native.py test_support_restore.py tests/replay_protection.py test_hazard_animals.py test_psanimate.py test_bodyturn.py test_turn_footing.py; do
+          for test in test_native.py test_support_restore.py tests/replay_protection.py test_hazard_animals.py test_psanimate.py test_bodyturn.py test_turn_footing.py test_social_grip.py; do
             echo "::group::$test"
             python3 "SDK/build-kit/ports/native093/$test" "$PWD/target/release/libdelirium_physics.so" 2>&1 | tee "reports/$(basename "$test" .py).log" || failed=1
             echo "::endgroup::"

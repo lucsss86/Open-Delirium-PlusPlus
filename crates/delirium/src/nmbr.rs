@@ -268,7 +268,7 @@ impl Brace {
                 }
             }
         }
-        if (on[0] || on[1]) && speed < p.max_grab_speed && !k.grab.active {
+        if p.grab_strength > 0.0 && p.grab_distance > 0.0 && (on[0] || on[1]) && speed < p.max_grab_speed && !k.grab.active {
             self.grabbed = true;
             let mut g = GrabParams { dont_let_go: p.grab_dont_let_go, grab_strength: p.grab_strength, grab_dist: p.grab_distance,
                                      reach_angle: p.grab_reach_angle, grab_hold_max_timer: p.grab_hold_timer, linegrab: false,

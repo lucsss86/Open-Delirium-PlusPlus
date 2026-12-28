@@ -39,7 +39,7 @@ pub(crate) struct NativeNetwork {
     stable:f32,down:f32,pose_owned:bool,wall_cooldown:f32,wall_latch:Option<(i32,[f32;14],f32)>,gaze_track:Option<HazardGaze>,foot_gaze_weight:f32,attention_output:Option<nm::ProtectionHead>,turn_saved:Option<(bool,Vec3,i32,[f32;6])>,
     restore_latched:bool,was_balancing:bool,arm_targets:[Option<nm::ProtectionTarget>;2],arm_weights:[f32;2],
     pose_before:Vec<Transform>,pose_written:Vec<Transform>,follow_before:Vec<(String,f32)>,follow_written:Vec<(String,f32)>,
-    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,smoothed_layers:Option<[f32;LANES]>,windmill_owned:bool,program:program::Program,
+    shield_pose:Vec<Transform>,status:[f32;12],layer_weights:LayerWeights,smoothed_layers:Option<[f32;LANES]>,windmill_owned:bool,program:program::Program,social_mask:u8,
 }
 
 /// Status: state, support, left/right placement, shield upper/lower, hazard
@@ -97,6 +97,15 @@ pub unsafe extern "C" fn nm_agent_grip_mask(a:*const NmAgent)->i32{
     mask
 }
 pub(crate) fn owns_network(a:&NmAgent)->bool{a.more.network.enabled}
+pub(crate) fn social_allowed(a:&NmAgent)->bool {
+    autonomous_fall_allowed(a) && a.more.network.brace_enabled
+        && {let w=a.more.network.layer_weights.state(a.more.network.status[0] as usize);w[LEDGE].max(w[BRACE_LEFT]).max(w[BRACE_RIGHT])>0.0}
+}
+pub(crate) fn social_risk(a:&NmAgent)->bool {
+    let n=&a.more.network;
+    !a.agent.balancing() || a.agent.fallen || n.status[6]>0.12
+        || a.agent.doll.com().1.length_squared()>1.44 || a.agent.doll.vel(0).1.length_squared()>2.25
+}
 pub(crate) fn autonomous_fall_allowed(a:&NmAgent)->bool {
     owns_network(a)&&a.build.parts.len()==21&&!a.more.network.external_lock&&!a.dead
         &&a.mode!=NM_MODE_FOLLOW&&a.shot.is_none()&&a.blast.is_none()&&a.fire.is_none()
@@ -219,6 +228,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     psanimate::gate(a);
     release_pose(a);
     let mut net=std::mem::take(&mut a.more.network);
+    net.social_mask=a.more.social.mask();
     let lock=net.external_lock||a.dead||a.mode==NM_MODE_FOLLOW||a.shot.is_some()||a.blast.is_some()||a.fire.is_some()
         ||a.tackle.is_some()||a.fall.is_some()||a.shock>0.0||a.more.pose.is_some()||a.more.script.is_some()
         ||a.more.sit.is_some()||a.more.learned.is_some()||a.more.walk.is_some()
@@ -242,7 +252,7 @@ pub(crate) fn network_step(a:&mut NmAgent,w:&NmWorld,dt:f32){
     // Autonomous network owns windmill scheduling; legacy XR flags remain for non-network hosts.
     let active=net.enabled&&!lock&&!a.dead&&!net.external_lock&&!net.program.contains("armsWindmillAdaptive")&&state==2&&risk>(if net.windmill_owned {0.12} else {0.20})&&weight>0.0
         &&net.status[6]<0.25&&net.arm_weights.iter().all(|x|*x<0.12)&&!net.weak_owned
-        &&a.agent.doll.grips.is_empty()&&!a.more.xs.autonomous_hold&&!a.more.xs.survival_tuck;
+        &&a.agent.doll.grips.is_empty()&&a.more.social.mask()==0&&!a.more.xs.autonomous_hold&&!a.more.xs.survival_tuck;
     if active {
         if !a.agent.arms_windmill_active(){
             let mut w=nm::ArmsWindmill::default();
@@ -550,7 +560,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
     // only after this network's real hazard perception and ownership checks.
     // Airborne and tilted characters use independent protective arm placement,
     // rather than the upright-only WEAK actuator swallowing their hazard.
-    if net.weak_brace && !instant_wall && !agent.fallen && up.z>0.58 && feet {
+    if net.weak_brace && !instant_wall && !agent.fallen && up.z>0.58 && feet && net.social_mask==0 {
         let live=hazard.filter(|(_,p)|net.brace_enabled&&layers[BRACE_LEFT].max(layers[BRACE_RIGHT])>0.0&&p[11]>0.05&&p[13]==0.0&&p[10]<0.70);
         if let Some((id,p))=live.filter(|_|!agent.fallen&&up.z>0.58){
             if !net.weak_owned{
@@ -577,7 +587,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
             use delirium::msg::Value::{Vec3 as V,Float as F,Int as I,Bool as B};
             nm::send_task_msgs(agent,build,world,&[
                 ("braceForImpact",vec![("pos",V(target)),("look",V(target)),("instanceIndex",I(index)),
-                    ("grabStrength",F(0.0)),("grabDistance",F(0.0)),("grabHoldTimer",F(0.0)),("grabDontLetGo",B(false)),("bodyStiffness",F(4.0+10.0*intensity)),("legStiffness",F(6.0+8.0*intensity))]),
+                    ("grabStrength",F(0.0)),("grabDistance",F(0.0)),("grabHoldTimer",F(0.0)),("grabDontLetGo",B(false)),("braceDistance",F(1.05+0.35*intensity)),("bodyStiffness",F(4.0+10.0*intensity)),("legStiffness",F(6.0+8.0*intensity))]),
                 ("configureBalance",vec![("stepClampScale",F(1.0))])]);
             net.weak_missing=0.0;net.status[6]=p[11];net.status[7]=p[10];
             net.hazard_status=[net.auto_hazard as u8 as f32,id as f32,p[10],p[11],p[13],4.0,4.0,0.0];
@@ -593,9 +603,9 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
                 nm::send_task_msgs(agent,build,world,&[("configureBalance",vec![("stepClampScale",F(net.weak_steps))])]);
             }
         }
-        return;
+        if net.weak_owned && hazard.is_none(){return;}
     }
-    if net.weak_owned{agent.release_network_brace();net.weak_owned=false;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
+    if net.weak_owned && (!net.weak_brace || instant_wall || agent.fallen || up.z<=0.58 || !feet || net.social_mask!=0){agent.release_network_brace();net.weak_owned=false;let mut c=agent.network_balance_config();c.step_clamp_scale=net.weak_steps;agent.configure_balance(c);agent.msgs.configure_balance.step_clamp_scale=c.step_clamp_scale;}
     let mut targets=[None;2];
     let mut shield_importance=0.0;let mut shield_direction=Vec3::ZERO;
     if let Some((id,p))=hazard{
@@ -738,7 +748,8 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         let lane=targets[side].or(net.arm_targets[side]).map_or(PLACE_LEFT+side,|t|if t.brace||t.wall{BRACE_LEFT+side}else{PLACE_LEFT+side});
         let authored=layers[lane];
         if authored==0.0{targets[side]=None;net.arm_targets[side]=None;net.arm_weights[side]=0.0;net.status[2+side]=0.0;continue}
-        let desired=targets[side].map_or(0.0,|t|t.importance)*budget*authored;
+        if net.social_mask&(1<<side)!=0 {net.arm_targets[side]=None;net.arm_weights[side]=0.0;targets[side]=None;continue;}
+        let desired=targets[side].map_or(0.0,|t|t.importance)*budget.max(if net.weak_owned{0.55}else{0.0})*authored;
         if let Some(mut t)=targets[side]{
             if let Some(prev)=net.arm_targets[side] {
                 // Smooth the request itself, not just its activation weight.
@@ -761,7 +772,7 @@ fn network_native(agent:&mut Agent,build:&Build,world:&Collision,obstacles:&[Obs
         if targets[side].is_none(){net.arm_targets[side]=None;}
     }
     let mut shield=shield_management(&mut net.shield,shield_direction,shield_importance,supported,forward,right,up,1.0,dt);
-    if instant_wall {shield.upper=0.0;shield.lower=0.0;}
+    if instant_wall || net.social_mask!=0 {shield.upper=0.0;shield.lower=0.0;}
     shield.upper*=budget*layers[SHIELD];shield.lower*=if agent.balancing(){0.0}else{budget*layers[SHIELD]};
     net.status[4]=shield.upper;net.status[5]=shield.lower;net.status[11]=shield.yaw;
     if shield.upper>0.0{

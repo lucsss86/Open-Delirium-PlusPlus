@@ -1059,8 +1059,11 @@ pub struct NmAgent {
     more: More,
 }
 
+mod social_grip;
+
 #[derive(Default)]
 struct More {
+    social: social_grip::Social,
     #[cfg(feature="hybrid")]
     network: hybrid::NativeNetwork,
     alone: bool,
@@ -1224,6 +1227,7 @@ pub unsafe extern "C" fn nm_world_step_agents(w: *const NmWorld, agents: *const 
         return fail(NM_E_ARG, "null or repeated agent");
     }
     let mut list: Vec<&mut NmAgent> = ptrs.iter().map(|&p| unsafe { &mut *p }).collect();
+    social_grip::step(&mut list, dt);
     for a in list.iter_mut().filter(|a| a.mode != NM_MODE_FOLLOW) {
         let dt = a.bank + dt / a.u.time();
         if dt >= 1.0 / 60.0 - 1e-5 {
@@ -1587,7 +1591,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
         }
     }
     // A tumble is a continuous physical episode, including flat ground.
-    if autonomous_fall && !a.more.xs.autonomous_hold && a.agent.doll.grips.is_empty() {
+    if autonomous_fall && !a.more.xs.autonomous_hold && a.agent.doll.grips.is_empty() && a.more.social.mask()==0 {
         let (_,vel)=a.agent.doll.com();
         let spin=a.agent.doll.vel(0).1.with_z(0.0).length();
         let speed=vel.with_z(0.0).length();
@@ -1654,7 +1658,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     if autonomous_fall {
         let feet = [3usize,6].into_iter().any(|k| a.agent.doll.recovery_foot_contact(k,f[k].translation));
         let contact=a.agent.doll.collided(&[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]);
-        let hanging=a.agent.doll.grips.iter().any(|g|g.0==16||g.0==20);
+        let hanging=a.agent.doll.grips.iter().any(|g|g.0==16||g.0==20)||a.more.social.mask()!=0;
         let flight=!feet && !contact && !hanging;
         let dir=mv.normalize_or_zero();
         let wall_time=if mv.length()>2.0 {
@@ -1690,13 +1694,13 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
             a.more.xs.airborne = false;
             if !autonomous_fall { send(a, w, "bodyBalance", &[("start", b(true))]); }
         }
-    } else if autonomous_fall && !a.more.xs.survival_catch && !a.more.xs.survival_tuck && mv.z < -0.8 && land > 0.12 && land <= 0.4 && !a.agent.balancing() && !a.more.xs.curled && a.more.xs.hold.is_none() {
+    } else if autonomous_fall && !a.more.xs.survival_catch && !a.more.xs.survival_tuck && a.more.social.mask()==0 && mv.z < -0.8 && land > 0.12 && land <= 0.4 && !a.agent.balancing() && !a.more.xs.curled && a.more.xs.hold.is_none() {
         // Short, already unrecoverable support loss: use the original CatchFall
         // rather than escalating to the long-fall dispatcher.
         a.more.xs.airborne = true;
         a.more.xs.survival_catch = true;
         send(a, w, "catchFall", &[("start", b(true))]);
-    } else if (autonomous_fall || on(a, NM_XR_LEDGE)) && !a.more.xs.survival_tuck && mv.z < -0.8 && land > 0.4 && a.agent.balancing() {
+    } else if (autonomous_fall || on(a, NM_XR_LEDGE)) && !a.more.xs.survival_tuck && a.more.social.mask()==0 && mv.z < -0.8 && land > 0.4 && a.agent.balancing() {
         if mv.truncate().length() > 0.8 && land > 0.8 {
             if !autonomous_fall { send(a, w, "stopAllBehaviours", &[]); }
             if autonomous_fall { a.more.xs.airborne = true; }
@@ -1771,7 +1775,7 @@ fn reactions(a: &mut NmAgent, w: &NmWorld) {
     // Grasp compact dynamic geometry in reach (handles, rails and props).
     // The native palm manifold must still establish the grip; a predicted
     // target alone never applies force. Large flat moving walls remain brace-only.
-    if autonomous_fall && ledge_allowed && a.more.xs.hold.is_none() && !a.more.xs.survival_tuck
+    if autonomous_fall && ledge_allowed && a.more.social.mask()==0 && a.more.xs.hold.is_none() && !a.more.xs.survival_tuck
         && !a.agent.balancing() && (mv.length()>0.55 || contact_cling) {
         let mut best: Option<(f32,i32,[Option<(Vec3,Vec3)>;2])> = None;
         for o in &w.1 {

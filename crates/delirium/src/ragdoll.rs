@@ -2567,6 +2567,25 @@ impl Ragdoll {
         }
     }
 
+    /// Same segment/capsule intersection used by the inter-agent contact path.
+    /// Only actual overlap of the two named body parts can establish a grip.
+    pub fn social_palm_contact(&self, build: &Build, hand: usize, other: &Ragdoll,
+        other_build: &Build, part: usize) -> Option<(Vec3, Vec3)> {
+        if hand >= build.parts.len() || part >= other_build.parts.len()
+            || self.contact_off & (1 << hand) != 0 || other.contact_off & (1 << part) != 0
+            || self.gone & (1 << hand) != 0 || other.gone & (1 << part) != 0 { return None; }
+        let a = self.capsules().nth(hand)?;
+        let b = other.capsules().nth(part)?;
+        let p = &build.parts[hand]; let q = &other_build.parts[part];
+        let x = a.rotation * Vec3::Y * p.half;
+        let y = b.rotation * Vec3::Y * q.half;
+        let (ca, cb) = nearest(a.translation-x, a.translation+x, b.translation-y, b.translation+y);
+        let delta = ca-cb; let d = delta.length();
+        if d <= 0.0001 || d >= p.radius+q.radius || d < (p.radius+q.radius)*0.45 { return None; }
+        let n = delta/d;
+        Some((ca-n*p.radius, cb+n*q.radius))
+    }
+
     pub fn recovery_foot_contact(&self, k: usize, position: Vec3) -> bool {
         if k>=self.held.len() || self.gone&(1u32<<k)!=0{return false}
         let support=|r:&Held|r.n.z>0.40 && r.gap<=0.035 && position.distance_squared(r.world)<0.16;
